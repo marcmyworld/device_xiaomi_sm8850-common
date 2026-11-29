@@ -19,6 +19,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.os.UserHandle
 import android.provider.Settings
@@ -45,10 +46,13 @@ class AdaptiveRefreshRateService : Service() {
 
     private val handler = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
+    private val powerManager by lazy { getSystemService(PowerManager::class.java) }
 
     private var proEnabled = false
     private var videoMatchEnabled = true
     private var displayState = Display.STATE_ON
+    // Going to sleep, while the screen-off animation still runs on the ON display
+    private var screenOffPending = false
     private var extremeMode = false
     private var callActive = false
     private var appliedPwmDimming: Boolean? = null
@@ -111,7 +115,10 @@ class AdaptiveRefreshRateService : Service() {
         object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 when (intent.action) {
-                    Intent.ACTION_SCREEN_ON -> onDisplayStateTransition(Display.STATE_ON)
+                    Intent.ACTION_SCREEN_ON -> {
+                        screenOffPending = false
+                        onDisplayStateTransition(Display.STATE_ON)
+                    }
                     Intent.ACTION_USER_PRESENT -> {
                         nonTouchWakeUntilMs = SystemClock.elapsedRealtime() + IDLE_TOUCH_COOLDOWN_MS
                         if (lockedMode != LockMode.VIDEO) {
@@ -121,7 +128,14 @@ class AdaptiveRefreshRateService : Service() {
                         appliedPwmDimming = null
                         syncAllState()
                     }
-                    Intent.ACTION_SCREEN_OFF -> onDisplayStateTransition(readDefaultDisplayState())
+                    Intent.ACTION_SCREEN_OFF -> {
+                        val state = readDefaultDisplayState()
+                        if (state == Display.STATE_ON) {
+                            onScreenOffAnimationStart()
+                        } else {
+                            onDisplayStateTransition(state)
+                        }
+                    }
                     Intent.ACTION_SHUTDOWN -> {
                         handler.removeCallbacks(dimmingReapplyRunnable)
                         stopMonitorLoop()
@@ -131,6 +145,8 @@ class AdaptiveRefreshRateService : Service() {
                 }
             }
         }
+
+    private val sleepWatchRunnable = Runnable { onSleepWatchTick() }
 
     private val pollRunnable =
         object : Runnable {
@@ -181,6 +197,7 @@ class AdaptiveRefreshRateService : Service() {
 
     override fun onDestroy() {
         handler.removeCallbacks(dimmingReapplyRunnable)
+        handler.removeCallbacks(sleepWatchRunnable)
         stopMonitorLoop()
         unlockCapIfActive()
         syncMatchContentFrameRate(allowContentSwitching = true)
@@ -271,8 +288,46 @@ class AdaptiveRefreshRateService : Service() {
     private fun isDozeState(state: Int): Boolean =
         state == Display.STATE_DOZE || state == Display.STATE_DOZE_SUSPEND
 
+    // The display stays ON until the screen-off animation ends: lift an idle or video cap so
+    // the animation does not run at the capped rate. The display listener applies DOZE/OFF.
+    private fun onScreenOffAnimationStart() {
+        screenOffPending = true
+        handler.removeCallbacks(dimmingReapplyRunnable)
+        stopMonitorLoop()
+        unlockCapIfActive()
+        syncSleepWatch()
+    }
+
+    // ACTION_SCREEN_OFF only arrives after the screen-off animation, while interactive turns
+    // false when going to sleep starts. Watch it while a cap is active or the screen-off is
+    // pending, to lift the cap in time and to resume if the device wakes up during the animation.
+    private fun syncSleepWatch() {
+        handler.removeCallbacks(sleepWatchRunnable)
+        if (displayState == Display.STATE_ON && (screenOffPending || lockedTargetHz > 0f)) {
+            handler.postDelayed(sleepWatchRunnable, SLEEP_WATCH_INTERVAL_MS)
+        }
+    }
+
+    private fun onSleepWatchTick() {
+        if (displayState != Display.STATE_ON) return
+        val interactive = powerManager?.isInteractive != false
+        if (!screenOffPending && !interactive) {
+            onScreenOffAnimationStart()
+            return
+        }
+        if (screenOffPending && interactive) {
+            screenOffPending = false
+            syncAllState()
+        }
+        syncSleepWatch()
+    }
+
     private fun onDisplayStateTransition(newState: Int) {
         displayState = newState
+        if (newState != Display.STATE_ON) {
+            screenOffPending = false
+        }
+        syncSleepWatch()
         when {
             newState == Display.STATE_ON -> {
                 nonTouchWakeUntilMs = SystemClock.elapsedRealtime() + IDLE_TOUCH_COOLDOWN_MS
@@ -394,7 +449,7 @@ class AdaptiveRefreshRateService : Service() {
     }
 
     private fun syncMonitorActivation() {
-        val interactive = displayState == Display.STATE_ON
+        val interactive = displayState == Display.STATE_ON && !screenOffPending
         val shouldRun =
             proEnabled &&
                 interactive &&
@@ -639,6 +694,7 @@ class AdaptiveRefreshRateService : Service() {
         val floorHz = if (mode == LockMode.DOZE) panelMinHz else idleFloorHz
         applyMinRefreshRate(minOf(floorHz, targetHz))
         applyPeakRefreshRate(targetHz)
+        syncSleepWatch()
     }
 
     private fun unlockCapIfActive() {
@@ -653,6 +709,7 @@ class AdaptiveRefreshRateService : Service() {
             }
         }
         syncMatchContentFrameRate()
+        syncSleepWatch()
     }
 
     private fun shouldAllowContentSwitching(): Boolean =
@@ -789,6 +846,7 @@ class AdaptiveRefreshRateService : Service() {
         private const val DIMMING_MODE_DC = 1
 
         private const val POLL_INTERVAL_MS = 500L
+        private const val SLEEP_WATCH_INTERVAL_MS = 50L
         private const val SCREEN_ON_DIMMING_DELAY_MS = 350L
         private const val IDLE_TOUCH_COOLDOWN_MS = 1000L
         private const val VIDEO_TOUCH_COOLDOWN_MS = 4000L
