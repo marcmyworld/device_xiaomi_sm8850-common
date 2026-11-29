@@ -223,7 +223,7 @@ class AdaptiveRefreshRateService : Service() {
                 Settings.Secure.getUriFor(SECURE_KEY_VIDEO_MATCH),
                 Settings.System.getUriFor(Settings.System.MIN_REFRESH_RATE),
                 Settings.System.getUriFor(Settings.System.PEAK_REFRESH_RATE),
-                Settings.System.getUriFor(Settings.System.EXTREME_REFRESH_RATE),
+                Settings.System.getUriFor(SYSTEM_KEY_EXTREME_REFRESH_RATE),
             )
         uris.forEach { uri ->
             contentResolver.registerContentObserver(uri, false, settingsObserver, UserHandle.USER_ALL)
@@ -355,7 +355,7 @@ class AdaptiveRefreshRateService : Service() {
                 contentResolver, SECURE_KEY_VIDEO_MATCH, 1, UserHandle.USER_CURRENT) != 0
         extremeMode =
             Settings.System.getIntForUser(
-                contentResolver, Settings.System.EXTREME_REFRESH_RATE, 0, UserHandle.USER_CURRENT) != 0
+                contentResolver, SYSTEM_KEY_EXTREME_REFRESH_RATE, 0, UserHandle.USER_CURRENT) != 0
 
         if (lockedTargetHz == 0f) {
             val currentPeak = readSystemFloat(Settings.System.PEAK_REFRESH_RATE, panelMaxHz)
@@ -769,6 +769,9 @@ class AdaptiveRefreshRateService : Service() {
 
         const val SECURE_KEY_PRO = "adaptive_refresh_rate_pro"
         const val SECURE_KEY_VIDEO_MATCH = "adaptive_refresh_rate_video_match"
+
+        // Settings.System.EXTREME_REFRESH_RATE of frameworks that have it; not in AOSP
+        private const val SYSTEM_KEY_EXTREME_REFRESH_RATE = "extreme_refresh_rate"
 
         private const val PREFS_NAME = "adaptive_refresh_rate_prefs"
         private const val PREF_SAVED_MIN_HZ = "saved_min_hz"
