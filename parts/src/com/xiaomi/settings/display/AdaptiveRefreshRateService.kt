@@ -5,7 +5,6 @@
 
 package com.xiaomi.settings.display
 
-import android.app.KeyguardManager
 import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -67,8 +66,6 @@ class AdaptiveRefreshRateService : Service() {
     private var lockedTargetHz = 0f
 
     // Idle & video detection counters
-    private var idleTicks = 0
-    private var idleSettleTicks = 0
     private var consecutiveClassCount = 0
     private var consecutiveOutCount = 0
     private var prevClass = RateClass.NONE
@@ -487,8 +484,6 @@ class AdaptiveRefreshRateService : Service() {
     }
 
     private fun resetCounters() {
-        idleTicks = 0
-        idleSettleTicks = 0
         consecutiveClassCount = 0
         consecutiveOutCount = 0
         prevClass = RateClass.NONE
@@ -549,23 +544,6 @@ class AdaptiveRefreshRateService : Service() {
 
         val fps = readMaxCrtcFps() ?: return
 
-        // While stepped down for static idle (10 Hz floor), let the 1000 ms DRM window settle
-        // before sampling non-touch redraw FPS so pre-lock frames cannot trigger a false wake cycle.
-        if (lockedMode == LockMode.IDLE) {
-            if (idleSettleTicks > 0) {
-                idleSettleTicks--
-                return
-            }
-            if (fps >= IDLE_WAKE_FPS) {
-                if (DEBUG) Log.d(TAG, "Waking from ${lockedTargetHz}Hz idle on redraw: fps=$fps")
-                nonTouchWakeUntilMs = now + IDLE_TOUCH_COOLDOWN_MS
-                unlockCapIfActive()
-                resetCounters()
-                return
-            }
-            return
-        }
-
         // Video playback rate control outside the 4s touch cooldown:
         // - Match video ON: match exact steady rate (24/30/60 Hz + SF content detection)
         // - Match video OFF: suppress 10/20/24 Hz matching, but cap <=30 Hz to 30 Hz and <=60 Hz to 60 Hz
@@ -586,7 +564,6 @@ class AdaptiveRefreshRateService : Service() {
                 }
 
             if (rateClass != RateClass.NONE) {
-                idleTicks = 0
                 val jumpedAboveCap =
                     lockedMode == LockMode.VIDEO &&
                         ((lockedTargetHz < 35f && fps >= 33.0f) || fps >= 63.0f)
@@ -642,29 +619,7 @@ class AdaptiveRefreshRateService : Service() {
             resetCounters()
             return
         }
-
-        // Static idle step-down to 10 Hz floor (1 Hz stays reserved for DOZE).
-        if (lockedMode == LockMode.NONE && userPeakHz > idleFloorHz + 0.5f) {
-            if (fps < IDLE_ENTER_FPS && !isMediaAudioActive()) {
-                idleTicks++
-                val enterTicks =
-                    if (isKeyguardLocked()) LOCKSCREEN_IDLE_TICKS else UNLOCKED_IDLE_TICKS
-                if (idleTicks >= enterTicks) {
-                    idleTicks = 0
-                    idleSettleTicks = IDLE_SETTLE_TICKS
-                    lockPeakRate(LockMode.IDLE, idleFloorHz)
-                }
-            } else {
-                idleTicks = 0
-            }
-        }
     }
-
-    private fun isKeyguardLocked(): Boolean =
-        getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
-
-    private fun isMediaAudioActive(): Boolean =
-        getSystemService(AudioManager::class.java)?.isMusicActive == true
 
     private fun isCallOrRingtoneActive(): Boolean {
         if (callActive) return true
@@ -716,7 +671,6 @@ class AdaptiveRefreshRateService : Service() {
         !proEnabled ||
             extremeMode ||
             videoMatchEnabled ||
-            lockedMode == LockMode.IDLE ||
             lockedMode == LockMode.DOZE
 
     private fun syncMatchContentFrameRate(allowContentSwitching: Boolean = shouldAllowContentSwitching()) {
@@ -810,7 +764,6 @@ class AdaptiveRefreshRateService : Service() {
     private enum class LockMode {
         NONE,
         DOZE,
-        IDLE,
         VIDEO,
     }
 
@@ -851,11 +804,6 @@ class AdaptiveRefreshRateService : Service() {
         private const val IDLE_TOUCH_COOLDOWN_MS = 1000L
         private const val VIDEO_TOUCH_COOLDOWN_MS = 4000L
         private const val DEFAULT_IDLE_FLOOR_HZ = 10.0f
-        private const val IDLE_ENTER_FPS = 1.5f
-        private const val IDLE_WAKE_FPS = 2.5f
-        private const val IDLE_SETTLE_TICKS = 3
-        private const val LOCKSCREEN_IDLE_TICKS = 1
-        private const val UNLOCKED_IDLE_TICKS = 1
         private const val VIDEO_EXIT_CONFIRM_TICKS = 4
         private const val MAX_CRTC_INDEX = 3
         private const val DRM_CLASS_DIR = "/sys/class/drm"
