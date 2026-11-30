@@ -1,0 +1,82 @@
+From 62835c267b568a7f563ce99e55b299494166dd05 Mon Sep 17 00:00:00 2001
+From: xorbidden <346448893+xorbidden@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 21:56:12 +0100
+Subject: [PATCH] SurfaceFlinger: Lower the render rate of idle VRR displays
+
+On VRR displays the idle timer only updated the refresh rate overlay,
+so a static screen kept the render rate of the last content (60 Hz for
+a Normal category vote) and never reached the minimum of the policy.
+
+Also run the platform idle policy on VRR displays, and let it pick the
+lowest render rate of the policy: every render rate is a refresh rate
+of a VRR display, so the "lowest rate at or above 60 Hz" preference of
+the ascending ranking does not apply when idle. The next frame or touch
+selects the rate for the content again, as on non-VRR displays.
+
+Change-Id: I5214aeb662361fcc50b8dbe7587ec7e607f89ed1
+---
+ .../Scheduler/RefreshRateSelector.cpp         | 15 ++++++++++++-
+ .../Scheduler/RefreshRateSelector.h           | 21 ++++++++++++++++++-
+ 2 files changed, 34 insertions(+), 2 deletions(-)
+
+diff --git a/services/surfaceflinger/Scheduler/RefreshRateSelector.cpp b/services/surfaceflinger/Scheduler/RefreshRateSelector.cpp
+index 0b11899..c2e907a 100644
+--- a/services/surfaceflinger/Scheduler/RefreshRateSelector.cpp
++++ b/services/surfaceflinger/Scheduler/RefreshRateSelector.cpp
+@@ -794,7 +794,20 @@ auto RefreshRateSelector::getRankedFrameRatesLocked(const std::vector<LayerRequi
+     if (!signals.touch && signals.idle &&
+         !(policy->primaryRangeIsSingleRate() && hasExplicitVoteLayers)) {
+         ALOGV("Idle");
+-        const auto ranking = rankFrameRates(activeMode.getGroup(), RefreshRateOrder::Ascending);
++        auto ranking = rankFrameRates(activeMode.getGroup(), RefreshRateOrder::Ascending);
++        if (mIsVrrDisplay) {
++            // Every render rate is a refresh rate of a VRR display: go down to the lowest one of
++            // the policy, not to the lowest one at or above 60 Hz.
++            const auto lowestIt = std::find_if(mPrimaryFrameRates.begin(), mPrimaryFrameRates.end(),
++                                               [&](const FrameRateMode& frameRateMode) {
++                                                   return frameRateMode.modePtr->getGroup() ==
++                                                           activeMode.getGroup();
++                                               });
++            if (lowestIt != mPrimaryFrameRates.end()) {
++                ranking.insert(ranking.begin(),
++                               ScoredFrameRate{*lowestIt, std::numeric_limits<float>::max()});
++            }
++        }
+         SFTRACE_FORMAT_INSTANT("%s (Idle)", to_string(ranking.front().frameRateMode.fps).c_str());
+         return {ranking, GlobalSignals{.idle = true}};
+     }
+diff --git a/services/surfaceflinger/Scheduler/RefreshRateSelector.h b/services/surfaceflinger/Scheduler/RefreshRateSelector.h
+index 2d1415c..bd890a0 100644
+--- a/services/surfaceflinger/Scheduler/RefreshRateSelector.h
++++ b/services/surfaceflinger/Scheduler/RefreshRateSelector.h
+@@ -511,7 +511,26 @@ private:
+             REQUIRES(mIdleTimerCallbacksMutex) {
+         if (!mIdleTimerCallbacks) return {};
+ 
+-        if (mIsVrrDisplay) return mIdleTimerCallbacks->vrr;
++        if (mIsVrrDisplay) {
++            // Also run the platform idle policy: an idle VRR display drops to the lowest render
++            // rate of the policy, and the next frame or touch selects the rate for the content.
++            const auto vrr = mIdleTimerCallbacks->vrr;
++            const auto platform = mIdleTimerCallbacks->platform;
++            return IdleTimerCallbacks::Callbacks{.onReset =
++                                                         [vrr, platform] {
++                                                             vrr.onReset();
++                                                             if (platform.onReset) {
++                                                                 platform.onReset();
++                                                             }
++                                                         },
++                                                 .onExpired =
++                                                         [vrr, platform] {
++                                                             vrr.onExpired();
++                                                             if (platform.onExpired) {
++                                                                 platform.onExpired();
++                                                             }
++                                                         }};
++        }
+ 
+         return mConfig.kernelIdleTimerController.has_value() ? mIdleTimerCallbacks->kernel
+                                                              : mIdleTimerCallbacks->platform;
+-- 
+2.53.0
+
