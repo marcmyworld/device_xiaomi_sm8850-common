@@ -61,8 +61,6 @@
     <string name="haptics_profile_thin_light_summary">Airy, whisper-light micro-transients with half-peak amplitude for delicate taps</string>
     <string name="haptics_profile_custom_title">Custom calibration</string>
     <string name="haptics_profile_custom_summary">Configure individual waveforms, hardware strength ceilings, and trigger sensitivity</string>
-    <string name="haptics_stock_slider_safety_title">Scale-safe sliders</string>
-    <string name="haptics_stock_slider_safety_summary">Keep subtle slider textures at light hardware gain in Xiaomi mode</string>
 
     <string name="haptics_test_category">Interactive test pad</string>
     <string name="haptics_test_tick">Tick</string>

@@ -20,11 +20,6 @@
             android:title="@string/haptics_profile_stock_title"
             android:summary="@string/haptics_profile_stock_summary" />
 
-        <SwitchPreferenceCompat
-            android:key="haptics_stock_slider_safety"
-            android:title="@string/haptics_stock_slider_safety_title"
-            android:summary="@string/haptics_stock_slider_safety_summary" />
-
         <com.android.settingslib.widget.SelectorWithWidgetPreference
             android:key="haptics_profile_balanced"
             android:title="@string/haptics_profile_balanced_title"

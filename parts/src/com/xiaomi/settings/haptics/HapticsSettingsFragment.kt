@@ -37,7 +37,6 @@ import android.widget.Toast
 import androidx.preference.Preference
 import androidx.preference.PreferenceCategory
 import androidx.preference.PreferenceFragment
-import androidx.preference.SwitchPreferenceCompat
 import com.android.settingslib.widget.ActionButtonsPreference
 import com.android.settingslib.widget.FooterPreference
 import com.android.settingslib.widget.SelectorWithWidgetPreference
@@ -85,7 +84,6 @@ class HapticsSettingsFragment :
         }
 
     private var introPref: TopIntroPreference? = null
-    private var stockSafetySwitch: SwitchPreferenceCompat? = null
     private var waveformGuidePref: Preference? = null
     private var testCategory: PreferenceCategory? = null
     private var customStrengthCategory: PreferenceCategory? = null
@@ -111,11 +109,6 @@ class HapticsSettingsFragment :
         supported = VibratorTunerWrapper.isSupported(context)
 
         introPref = findPreference(KEY_INTRO)
-        stockSafetySwitch =
-            (findPreference(KEY_STOCK_SLIDER_SAFETY) as? SwitchPreferenceCompat)?.apply {
-                isPersistent = false
-                onPreferenceChangeListener = this@HapticsSettingsFragment
-            }
         testCategory = findPreference(KEY_TEST_CATEGORY) as? PreferenceCategory
         customStrengthCategory = findPreference(KEY_CUSTOM_STRENGTH_CATEGORY) as? PreferenceCategory
         customWaveformCategory = findPreference(KEY_CUSTOM_WAVEFORM_CATEGORY) as? PreferenceCategory
@@ -223,13 +216,6 @@ class HapticsSettingsFragment :
 
     override fun onPreferenceChange(preference: Preference, newValue: Any): Boolean {
         when (preference.key) {
-            KEY_STOCK_SLIDER_SAFETY -> {
-                putSecureInt(
-                    VibratorTunerWrapper.SECURE_KEY_STOCK_SLIDER_SAFETY,
-                    if (newValue as Boolean) 1 else 0,
-                )
-                pushCurrentConfigToHal()
-            }
             KEY_SCALE_BIAS -> {
                 putSecureInt(
                     VibratorTunerWrapper.SECURE_KEY_SCALE_BIAS,
@@ -310,7 +296,6 @@ class HapticsSettingsFragment :
         if (supported) return
         introPref?.title = getString(R.string.haptics_unavailable_summary)
         for ((card, _) in profileCards) card.isEnabled = false
-        stockSafetySwitch?.isEnabled = false
         waveformGuidePref?.isEnabled = false
         testCategory?.isEnabled = false
         customStrengthCategory?.isEnabled = false
@@ -324,11 +309,6 @@ class HapticsSettingsFragment :
 
         for ((card, profileId) in profileCards) {
             card.isChecked = (cfg.profile == profileId)
-        }
-
-        stockSafetySwitch?.apply {
-            isVisible = (cfg.profile == VibratorConfig.PROFILE_STOCK)
-            isChecked = cfg.stockSliderSafety
         }
 
         val isCustom = (cfg.profile == VibratorConfig.PROFILE_CUSTOM)
@@ -979,7 +959,6 @@ class HapticsSettingsFragment :
 
     companion object {
         private const val KEY_INTRO = "haptics_intro"
-        private const val KEY_STOCK_SLIDER_SAFETY = "haptics_stock_slider_safety"
         private const val KEY_TEST_CATEGORY = "haptics_test_category"
         private const val KEY_TEST_ACTIONS_1 = "haptics_test_actions_1"
         private const val KEY_TEST_ACTIONS_2 = "haptics_test_actions_2"
