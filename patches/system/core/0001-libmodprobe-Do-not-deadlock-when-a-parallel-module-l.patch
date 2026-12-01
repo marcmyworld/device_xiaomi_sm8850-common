@@ -1,0 +1,74 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: xorbidden <346448893+xorbidden@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 21:11:17 +0100
+Subject: [PATCH] libmodprobe: Do not deadlock when a parallel module load
+ fails
+
+When a module fails to load, LoadModulesParallel() stores false in ret
+and every worker thread leaves its loop. The producer keeps waiting for
+the module queues to drain, which nobody does any more, so first-stage
+init hangs for good: no "Failed to load kernel modules", no reboot to the
+bootloader, no further log.
+
+Wake the producer when a load fails (taking the lock first, so the wakeup
+cannot be lost), let it stop waiting once ret is false, and let idle
+workers see the failure as well, so that LoadModulesParallel() returns
+false and first-stage init reports the failure as before the threads
+pool rework.
+
+Test: host stress test of this function (60 modules with dependency
+chains, 8 threads, normal and conservative mode, one module failing at
+three positions): before, every run hangs; after, 600/600 runs return
+false and 300/300 runs without a failure are unchanged.
+---
+ libmodprobe/libmodprobe.cpp | 16 +++++++++++-----
+ 1 file changed, 11 insertions(+), 5 deletions(-)
+
+diff --git a/libmodprobe/libmodprobe.cpp b/libmodprobe/libmodprobe.cpp
+index cbafb6c..dc77e89 100644
+--- a/libmodprobe/libmodprobe.cpp
++++ b/libmodprobe/libmodprobe.cpp
+@@ -206,7 +206,7 @@ bool Modprobe::LoadModulesParallel(int num_threads, int mode, bool test_mode) {
+                     cv_update_module.notify_one();
+ 
+                 cv_load_module.wait(lock, [&](){
+-                    return mods_with_deps.empty() ||
++                    return !ret.load() || mods_with_deps.empty() ||
+                            !parallel_modules.empty() ||
+                            !sequential_modules.empty(); });
+ 
+@@ -216,7 +216,7 @@ bool Modprobe::LoadModulesParallel(int num_threads, int mode, bool test_mode) {
+             while (!sequential_modules.empty()) {
+                 auto mod_to_load = std::move(sequential_modules.back());
+                 sequential_modules.pop_back();
+-                ret.store(ret.load() && LoadWithAliases(mod_to_load, true));
++                if (!LoadWithAliases(mod_to_load, true)) ret.store(false);
+             }
+ 
+             if (!parallel_modules.empty()) {
+@@ -224,7 +224,13 @@ bool Modprobe::LoadModulesParallel(int num_threads, int mode, bool test_mode) {
+                 parallel_modules.pop_back();
+ 
+                 lock.unlock();
+-                ret.store(ret.load() && LoadWithAliases(mod_to_load, true));
++                if (!LoadWithAliases(mod_to_load, true)) {
++                    ret.store(false);
++                    // Wake the producer; take the lock so the wakeup cannot fall between its
++                    // predicate check and its wait.
++                    { std::lock_guard<std::mutex> guard(mods_to_load_lock); }
++                    cv_update_module.notify_all();
++                }
+             }
+         }
+     };
+@@ -270,8 +276,8 @@ bool Modprobe::LoadModulesParallel(int num_threads, int mode, bool test_mode) {
+ 
+         cv_load_module.notify_all();
+         cv_update_module.wait(lock, [&](){
+-            return parallel_modules.empty() &&
+-                   sequential_modules.empty(); });
++            return !ret.load() || (parallel_modules.empty() &&
++                                   sequential_modules.empty()); });
+ 
+         if (!ret.load())
+             break;
