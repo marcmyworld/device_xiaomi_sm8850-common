@@ -25,7 +25,6 @@ type hal_miface_service, protected_service, service_manager_type;
 type hal_miguardca_service, hal_service_type, protected_service, service_manager_type;
 type hal_mikeybag_service, hal_service_type, protected_service, service_manager_type;
 type hal_mimd_service, hal_service_type, protected_service, service_manager_type;
-type hal_minetaidlservice_service, hal_service_type, protected_service, service_manager_type;
 type hal_mipowerhalservice_service, hal_service_type, protected_service, service_manager_type;
 type hal_miqms_service, hal_service_type, protected_service, service_manager_type;
 type hal_misecmedia_service, protected_service, service_manager_type;

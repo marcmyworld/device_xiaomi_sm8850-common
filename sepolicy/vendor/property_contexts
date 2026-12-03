@@ -156,7 +156,6 @@ vendor.sla.enabled u:object_r:vendor_slad_prop:s0
 vendor.sla.uidwhitelist u:object_r:vendor_slad_prop:s0
 vendor.sla.wlan.interface u:object_r:vendor_slad_prop:s0
 vendor.sla.wwan.interface u:object_r:vendor_slad_prop:s0
-vendor.minetd.enabled u:object_r:vendor_minetd_prop:s0
 ro.vendor.display.uiservice_dbi.enable          u:object_r:vendor_displayfeature_prop:s0
 ro.vendor.eyecare.threshold          u:object_r:vendor_displayfeature_prop:s0
 ro.vendor.eyecare.level              u:object_r:vendor_displayfeature_prop:s0

@@ -349,7 +349,6 @@ vendor/bin/hw/vendor.qti.media.c2@1.0-service;DISABLE_DEPS;REQUIRED=server_confi
 vendor/bin/hw/vendor.xiaomi.hardware.displayfeature_aidl-service
 vendor/bin/hw/vendor.xiaomi.hardware.micharge-service
 vendor/bin/hw/vendor.xiaomi.hardware.videoservice-service
-vendor/bin/minetd
 vendor/bin/pd-mapper
 vendor/bin/qguard;DISABLE_DEPS;REQUIRED=libdisplayconfig.qti,android.hardware.graphics.allocator@4.0,android.hardware.graphics.mapper@4.0,android.hardware.graphics.common@1.2,android.hardware.graphics.allocator-V2-ndk,vendor.qti.hardware.display.config-V18-ndk
 vendor/bin/qseecomd
@@ -437,7 +436,6 @@ vendor/etc/displayconfig/display_id_4630947039571902851.xml
 vendor/etc/displayconfig/display_id_4630947039571902866.xml
 vendor/etc/displayconfig/display_id_4630947075271898515.xml
 vendor/etc/init/android.hardware.media.c2-mi-service.rc
-vendor/etc/init/minetd.rc
 vendor/etc/init/qguard.rc
 vendor/etc/init/qseecomd.rc
 vendor/etc/init/qttestservice.rc
@@ -859,7 +857,6 @@ vendor/bin/hw/vendor.qti.hardware.servicetrackeraidl-service
 vendor/bin/hw/vendor.qti.hardware.trustedui-aidl-service-qti
 vendor/bin/hw/vendor.qti.memory.pasrmanager-service
 vendor/bin/hw/vendor.qti.psiclient@1.0-service
-vendor/bin/hw/vendor.xiaomi.aidl.minet@1.0-service
 vendor/bin/hw/vendor.xiaomi.hardware.cld_aidl-service
 vendor/bin/hw/vendor.xiaomi.hardware.fbo-service
 vendor/bin/hw/vendor.xiaomi.hardware.mimd2-service
@@ -1104,7 +1101,6 @@ vendor/etc/init/vendor.qti.memory.pasrmanager-service.rc
 vendor/etc/init/vendor.qti.psiclient@1.0-service.rc
 vendor/etc/init/vendor.qti.qspmhal-service.rc
 vendor/etc/init/vendor.qti.smp2p.rc
-vendor/etc/init/vendor.xiaomi.aidl.minet@1.0-service.rc
 vendor/etc/init/vendor.xiaomi.hardware.cld_aidl-service.rc
 vendor/etc/init/vendor.xiaomi.hardware.fbo-service.rc
 vendor/etc/init/vendor.xiaomi.hardware.mimd2-service.rc
@@ -1430,7 +1426,6 @@ vendor/lib64/vendor.qti.qesdsys-V4-ndk.so
 vendor/lib64/vendor.qti.qspmhal-impl.so
 vendor/lib64/vendor.qti.sla.service-V1-ndk.so
 vendor/lib64/vendor.qti.snapdragonServices-V2-ndk.so
-vendor/lib64/vendor.xiaomi.aidl.minet-V1-ndk.so
 vendor/lib64/vendor.xiaomi.aidl.miwill-V1-ndk.so
 vendor/lib64/vendor.xiaomi.hardware.aidl.intentaware-V1-ndk.so
 vendor/lib64/vendor.xiaomi.hardware.aidl.mtdservice-V1-ndk.so

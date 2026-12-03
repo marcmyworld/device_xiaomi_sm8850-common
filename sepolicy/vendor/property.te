@@ -34,7 +34,6 @@ type vendor_mi_ins_prop, property_type, vendor_property_type, vendor_public_prop
 type vendor_mi_qvirtmgr_prop, property_type, vendor_property_type, vendor_restricted_property_type;
 type vendor_mi_ric_prop, property_type, vendor_property_type, vendor_public_property_type;
 type vendor_miface_prop, property_type, vendor_property_type, vendor_public_property_type;
-type vendor_minetd_prop, property_type, vendor_property_type;
 type vendor_minidump_prop, property_type, vendor_property_type, vendor_public_property_type;
 type vendor_mischeck_prop, property_type, vendor_property_type, vendor_public_property_type;
 type vendor_mitee_prop, property_type, vendor_property_type, vendor_restricted_property_type;
