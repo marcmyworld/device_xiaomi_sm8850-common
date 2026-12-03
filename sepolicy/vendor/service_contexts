@@ -70,7 +70,6 @@ android.hardware.camera.provider.ICameraProvider/external/0               u:obje
 vendor.xiaomi.hardware.mediaeventgatherservice.IMediaGather/default                       u:object_r:hal_mediaeventgatherservice_service:s0
 vendor.qti.sla.service.ISlaAIDLService/default  u:object_r:hal_slaaidlservice_service:s0
 vendor.xiaomi.aidl.miwill.IMiwillAIDLService/default  u:object_r:hal_miwillservice_service:s0
-vendor.xiaomi.aidl.minet.IMiNetAIDLService/default  u:object_r:hal_minetaidlservice_service:s0
 vendor.qti.sla.service.ISlaAIDLService/default  u:object_r:hal_slaaidlservice_service:s0
 vendor.xiaomi.hardware.seaaudio.ISeaAudio/default                       u:object_r:hal_seaaudio_service:s0
 vendor.xiaomi.aidl.mipowerhal.IMiPowerHalAIDLService/default  u:object_r:hal_mipowerhalservice_service:s0

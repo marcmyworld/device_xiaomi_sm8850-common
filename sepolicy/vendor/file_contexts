@@ -57,7 +57,6 @@
 /(vendor|system/vendor)/bin/batterysecret            u:object_r:batterysecret_exec:s0
 /(vendor|system/vendor)/bin/hw/android\.hardware\.dumpstate-service.xiaomi      u:object_r:hal_dumpstate_impl_exec:s0
 /(vendor|system/vendor)/bin/hw/snapshot_clear                         u:object_r:hal_fbo_default_exec:s0
-/(vendor|system/vendor)/bin/hw/vendor.xiaomi.aidl.minet@1.0-service u:object_r:hal_minetaidlservice_default_exec:s0
 /(vendor|system/vendor)/bin/hw/vendor.xiaomi.hardware.batteryantiaging-service     u:object_r:hal_batteryantiaging_default_exec:s0
 /(vendor|system/vendor)/bin/hw/vendor.xiaomi.hardware.cld_aidl-service     u:object_r:hal_cld_default_exec:s0
 /(vendor|system/vendor)/bin/hw/vendor.xiaomi.hardware.fbo-service     u:object_r:hal_fbo_default_exec:s0
@@ -78,7 +77,6 @@
 /(vendor|system/vendor)/bin/init\.xiaomi\.modem\.sh              u:object_r:vendor_qti_init_shell_exec:s0
 /(vendor|system/vendor)/bin/mi_ambient              		u:object_r:mi_ambient_exec:s0
 /(vendor|system/vendor)/bin/mi_thermald              		u:object_r:mi_thermald_exec:s0
-/(vendor|system/vendor)/bin/minetd u:object_r:minetd_exec:s0
 /(vendor|system/vendor)/bin/mipower_hal u:object_r:mipower_hal_exec:s0
 /(vendor|system/vendor)/bin/qrtr-lookup                  u:object_r:vendor_qrtr_exec:s0
 /(vendor|system/vendor)/bin/slad                                       u:object_r:slad_exec:s0
@@ -151,7 +149,6 @@
 /dev/socket/audio_holder_socket_0                                   u:object_r:audio_socket:s0
 /dev/socket/audio_us_socket_0                                       u:object_r:audio_socket:s0
 /dev/socket/audio_us_socket_1                                       u:object_r:audio_socket:s0
-/dev/socket/minetd u:object_r:minetd_socket:s0
 /dev/socket/power_hal_socket u:object_r:power_hal_socket:s0
 /dev/socket/slad                                                       u:object_r:slad_socket:s0
 /dev/stats u:object_r:qcom_stats_device:s0

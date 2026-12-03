@@ -93,8 +93,6 @@ allow vendor_init vendor_mi_ic_prop:property_service { set };
 allow vendor_init vendor_mi_ric_prop:property_service { set };
 allow vendor_init vendor_miface_prop:file { read getattr map open };
 allow vendor_init vendor_miface_prop:property_service { set };
-allow vendor_init vendor_minetd_prop:file { read getattr map open };
-allow vendor_init vendor_minetd_prop:property_service { set };
 allow vendor_init vendor_minidump_prop:file { read getattr map open };
 allow vendor_init vendor_mischeck_prop:file { read getattr map open };
 allow vendor_init vendor_mischeck_prop:property_service { set };

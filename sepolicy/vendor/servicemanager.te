@@ -51,8 +51,6 @@ allow servicemanager hal_mikeybag_default:binder { call transfer };
 allow servicemanager hal_mikeybag_server:binder { transfer };
 allow servicemanager hal_mimd_default:binder { call transfer };
 allow servicemanager hal_mimd_server:binder { transfer };
-allow servicemanager hal_minetaidlservice_server:binder { call transfer };
-allow servicemanager hal_minetaidlservice_server:binder { transfer };
 allow servicemanager hal_mipowerservice_default:binder { call transfer };
 allow servicemanager hal_mipowerservice_server:binder { call transfer };
 allow servicemanager hal_mipowerservice_server:binder { transfer };
