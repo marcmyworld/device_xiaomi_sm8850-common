@@ -6,12 +6,9 @@
 <resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
 
     <!-- From stock WifiResCommon_Sys.apk (HyperOS OS3.0.335.0.XPCEUXM) -->
-    <item name="config_disconnectOnlyOnInitialIpReachability" type="bool">true</item>
-    <item name="config_vendor_wifi_softap_owe_supported" type="bool">true</item>
     <item name="config_wifi6ghzSupport" type="bool">true</item>
     <item name="config_wifiAllowMultipleNetworksOnSameAwareNdi" type="bool">true</item>
     <item name="config_wifiApplicationCentricQosPolicyFeatureEnabled" type="bool">true</item>
-    <item name="config_wifiConnectedFrequencyEnhancementEnabled" type="bool">true</item>
     <item name="config_wifiEnablePartialInitialScan" type="bool">true</item>
     <item name="config_wifiForcedSoftApRestartWhenCountryCodeChanged" type="bool">false</item>
     <item name="config_wifiNetworkCentricQosPolicyFeatureEnabled" type="bool">true</item>

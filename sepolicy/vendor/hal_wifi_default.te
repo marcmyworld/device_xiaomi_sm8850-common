@@ -3,6 +3,7 @@
 
 allow hal_wifi_default hal_wifi_default_exec:file { read getattr map execute open entrypoint };
 allow hal_wifi_default init:unix_stream_socket { connectto };
+allow hal_wifi_default persist_vendor_debug_wifi_prop:file { read getattr map open };
 allow hal_wifi_default property_socket:sock_file { write };
 allow hal_wifi_default vendor_location:unix_dgram_socket { sendto };
 allow hal_wifi_default vendor_location_lowi_server:unix_dgram_socket { sendto };
