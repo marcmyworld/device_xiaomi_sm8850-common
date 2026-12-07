@@ -9,6 +9,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.database.ContentObserver
 import android.net.Uri
@@ -34,43 +35,36 @@ import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.TextView
 import android.widget.Toast
-import androidx.preference.Preference
-import androidx.preference.PreferenceCategory
-import androidx.preference.PreferenceFragment
-import com.android.settingslib.widget.ActionButtonsPreference
-import com.android.settingslib.widget.FooterPreference
-import com.android.settingslib.widget.SelectorWithWidgetPreference
-import com.android.settingslib.widget.SliderPreference
-import com.android.settingslib.widget.TopIntroPreference
+import androidx.annotation.ArrayRes
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.Fragment
+import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.slider.LabelFormatter
 import com.google.android.material.slider.Slider
 import com.xiaomi.settings.R
 import java.util.concurrent.Executors
 import vendor.xiaomi.hardware.vibratortuner.VibratorConfig
 
-/** Interactive Settings screen for tuning vibratorfeature-wrapper waveforms and strength caps. */
-class HapticsSettingsFragment :
-    PreferenceFragment(),
-    Preference.OnPreferenceChangeListener,
-    SelectorWithWidgetPreference.OnClickListener {
+/** Interactive Material 3 calibration studio for vibratorfeature-wrapper tuning. */
+class HapticsSettingsFragment : Fragment() {
 
-    private data class EffectBinding(
-        val prefKey: String,
-        val secureKey: String,
-        val defaultValue: Int,
-        val previewPrimitive: Int,
-        val previewScale: Float,
-        val entriesResId: Int,
-        val valuesResId: Int,
-        val illustrationResId: Int,
-        val descriptionResId: Int,
-    )
-
-    private data class StrengthBinding(
-        val prefKey: String,
-        val secureKey: String,
-        val previewPrimitive: Int,
-        val previewScale: Float,
+    private data class CategorySpec(
+        @StringRes val tabLabelRes: Int,
+        @StringRes val titleRes: Int,
+        @StringRes val descRes: Int,
+        val strengthKey: String,
+        val readStrength: (VibratorConfig) -> Int,
+        val effectKey: String? = null,
+        val defaultEffectId: Int = 0,
+        val readEffectId: ((VibratorConfig) -> Int)? = null,
+        val previewPrimitive: Int = VibrationEffect.Composition.PRIMITIVE_CLICK,
+        val previewScale: Float = 1.0f,
+        val previewOneShotMs: Long = 0L,
+        @ArrayRes val entriesRes: Int = 0,
+        @ArrayRes val valuesRes: Int = 0,
+        @DrawableRes val illustrationRes: Int = 0,
     )
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -83,108 +77,69 @@ class HapticsSettingsFragment :
             }
         }
 
-    private var introPref: TopIntroPreference? = null
-    private var waveformGuidePref: Preference? = null
-    private var testCategory: PreferenceCategory? = null
-    private var customStrengthCategory: PreferenceCategory? = null
-    private var customWaveformCategory: PreferenceCategory? = null
-    private var savedProfilesCategory: PreferenceCategory? = null
-    private var savedProfileSelectPref: Preference? = null
-    private var savedProfileActions: ActionButtonsPreference? = null
-    private var scaleBiasSlider: SliderPreference? = null
-    private var hardwareInfoPref: FooterPreference? = null
-    private var pendingExportProfile: VibratorTunerWrapper.SavedCustomProfile? = null
-
-    private val profileCards = mutableListOf<Pair<SelectorWithWidgetPreference, Int>>()
-    private val effectPrefs = mutableMapOf<String, Pair<Preference, EffectBinding>>()
-    private val strengthPrefs = mutableMapOf<String, Pair<SliderPreference, StrengthBinding>>()
-
     private var vibrator: Vibrator? = null
     private var supported = false
+    private var updatingUi = false
+    private var selectedCategoryIndex = 0
+    private var pendingExportProfile: VibratorTunerWrapper.SavedCustomProfile? = null
 
-    override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
-        addPreferencesFromResource(R.xml.settings_haptics)
+    private lateinit var unavailableBanner: TextView
+    private lateinit var profileCards: List<Triple<View, Pair<TextView, TextView>, Int>>
+    private lateinit var customProfileRow: View
+    private lateinit var customProfileTitle: TextView
+    private lateinit var customProfileSub: TextView
+    private lateinit var savedProfileBadge: TextView
 
-        vibrator = context.getSystemService(VibratorManager::class.java)?.defaultVibrator
-        supported = VibratorTunerWrapper.isSupported(context)
+    private lateinit var responseCard: View
+    private lateinit var curveButtons: List<Pair<TextView, Int>>
+    private lateinit var curveSummaryText: TextView
+    private lateinit var minFloorLayout: View
+    private lateinit var floorValueText: TextView
+    private lateinit var minFloorSlider: Slider
 
-        introPref = findPreference(KEY_INTRO)
-        testCategory = findPreference(KEY_TEST_CATEGORY) as? PreferenceCategory
-        customStrengthCategory = findPreference(KEY_CUSTOM_STRENGTH_CATEGORY) as? PreferenceCategory
-        customWaveformCategory = findPreference(KEY_CUSTOM_WAVEFORM_CATEGORY) as? PreferenceCategory
-        savedProfilesCategory = findPreference(KEY_SAVED_PROFILES_CATEGORY) as? PreferenceCategory
-        savedProfileSelectPref = findPreference(KEY_SAVED_PROFILE_SELECT)
-        savedProfileActions = findPreference(KEY_SAVED_PROFILE_ACTIONS) as? ActionButtonsPreference
-        hardwareInfoPref = findPreference(KEY_HARDWARE_INFO) as? FooterPreference
+    private lateinit var customStudioCard: View
+    private lateinit var categoryTabsContainer: LinearLayout
+    private lateinit var categoryTabViews: List<TextView>
+    private lateinit var inspectorTitle: TextView
+    private lateinit var inspectorStrengthBadge: TextView
+    private lateinit var inspectorDesc: TextView
+    private lateinit var categoryStrengthSlider: Slider
+    private lateinit var waveformPanel: View
+    private lateinit var inspectorIllustration: ImageView
+    private lateinit var waveformPickRow: View
+    private lateinit var inspectorWaveformName: TextView
+    private lateinit var timedPanel: View
+    private lateinit var shapeShortRow: View
+    private lateinit var shapeShortSwitch: MaterialSwitch
+    private lateinit var biasValueText: TextView
+    private lateinit var scaleBiasSlider: Slider
 
-        for ((prefKey, profileId) in PROFILE_ENTRIES) {
-            (findPreference(prefKey) as? SelectorWithWidgetPreference)?.let { pref ->
-                pref.isPersistent = false
-                pref.setOnClickListener(this)
-                profileCards += pref to profileId
-            }
-        }
+    private lateinit var auditionCard: View
+    private lateinit var textureSlider: Slider
+    private lateinit var hardwareInfoText: TextView
 
-        for (binding in STRENGTH_BINDINGS) {
-            (findPreference(binding.prefKey) as? SliderPreference)?.let { pref ->
-                pref.isPersistent = false
-                pref.min = SLIDER_OFF_TICK
-                pref.max = VibratorConfig.STRENGTH_STRONG
-                pref.sliderIncrement = 1
-                pref.setTickVisible(false)
-                pref.setShowSliderValue(true)
-                pref.setUpdatesContinuously(false)
-                pref.setLabelFormater(LabelFormatter { value -> strengthShortLabel(value.toInt()) })
-                pref.onPreferenceChangeListener = this
-                strengthPrefs[binding.prefKey] = pref to binding
-            }
-        }
+    override fun onCreateView(
+        inflater: LayoutInflater,
+        container: ViewGroup?,
+        savedInstanceState: Bundle?,
+    ): View = inflater.inflate(R.layout.fragment_haptics_settings, container, false)
 
-        waveformGuidePref =
-            findPreference<Preference>(KEY_WAVEFORM_GUIDE)?.apply {
-                setOnPreferenceClickListener {
-                    showWaveformGuideDialog()
-                    true
-                }
-            }
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        val ctx = requireContext()
+        vibrator = ctx.getSystemService(VibratorManager::class.java)?.defaultVibrator
+        supported = VibratorTunerWrapper.isSupported(ctx)
 
-        for (binding in EFFECT_BINDINGS) {
-            findPreference<Preference>(binding.prefKey)?.let { pref ->
-                pref.isPersistent = false
-                pref.setOnPreferenceClickListener {
-                    showWaveformPickerDialog(pref, binding)
-                    true
-                }
-                effectPrefs[binding.prefKey] = pref to binding
-            }
-        }
-
-        scaleBiasSlider =
-            (findPreference(KEY_SCALE_BIAS) as? SliderPreference)?.apply {
-                isPersistent = false
-                min = -2
-                max = 2
-                sliderIncrement = 1
-                setTickVisible(true)
-                setShowSliderValue(true)
-                setLabelFormater(
-                    LabelFormatter { value ->
-                        val pct = value.toInt() * 10
-                        if (pct > 0) "+$pct%" else "$pct%"
-                    }
-                )
-                onPreferenceChangeListener = this@HapticsSettingsFragment
-            }
-
-        setupTestPad()
-        setupSavedProfileControls()
+        bindViews(view)
+        buildCategoryTabs(ctx)
+        setupListeners()
         applySupportState()
         refreshUi()
     }
 
     override fun onResume() {
         super.onResume()
-        val cr = context.contentResolver
+        val cr = requireContext().contentResolver
         for (key in VibratorTunerWrapper.ALL_SECURE_KEYS) {
             cr.registerContentObserver(
                 Settings.Secure.getUriFor(key),
@@ -198,7 +153,7 @@ class HapticsSettingsFragment :
     }
 
     override fun onPause() {
-        runCatching { context.contentResolver.unregisterContentObserver(settingsObserver) }
+        runCatching { requireContext().contentResolver.unregisterContentObserver(settingsObserver) }
         super.onPause()
     }
 
@@ -207,165 +162,385 @@ class HapticsSettingsFragment :
         super.onDestroy()
     }
 
-    override fun onRadioButtonClicked(emiter: SelectorWithWidgetPreference) {
-        val profileId = profileCards.firstOrNull { it.first == emiter }?.second ?: return
-        putSecureInt(VibratorTunerWrapper.SECURE_KEY_PROFILE, profileId)
-        pushCurrentConfigToHal()
-        playTestPattern(TestPattern.KEY_TAP)
+    private fun bindViews(root: View) {
+        unavailableBanner = root.findViewById(R.id.haptics_unavailable_banner)
+        profileCards =
+            listOf(
+                Triple(
+                    root.findViewById(R.id.card_profile_stock),
+                    root.findViewById<TextView>(R.id.title_profile_stock) to
+                        root.findViewById(R.id.sub_profile_stock),
+                    VibratorConfig.PROFILE_STOCK,
+                ),
+                Triple(
+                    root.findViewById(R.id.card_profile_balanced),
+                    root.findViewById<TextView>(R.id.title_profile_balanced) to
+                        root.findViewById(R.id.sub_profile_balanced),
+                    VibratorConfig.PROFILE_BALANCED,
+                ),
+                Triple(
+                    root.findViewById(R.id.card_profile_crisp),
+                    root.findViewById<TextView>(R.id.title_profile_crisp) to
+                        root.findViewById(R.id.sub_profile_crisp),
+                    VibratorConfig.PROFILE_CRISP_TIGHT,
+                ),
+                Triple(
+                    root.findViewById(R.id.card_profile_thin),
+                    root.findViewById<TextView>(R.id.title_profile_thin) to
+                        root.findViewById(R.id.sub_profile_thin),
+                    VibratorConfig.PROFILE_THIN_LIGHT,
+                ),
+            )
+        customProfileRow = root.findViewById(R.id.card_profile_custom)
+        customProfileTitle = root.findViewById(R.id.title_profile_custom)
+        customProfileSub = root.findViewById(R.id.sub_profile_custom)
+        savedProfileBadge = root.findViewById(R.id.badge_saved_profile)
+
+        responseCard = root.findViewById(R.id.card_response)
+        curveButtons =
+            listOf(
+                root.findViewById<TextView>(R.id.btn_curve_cap) to VibratorConfig.CURVE_CAP,
+                root.findViewById<TextView>(R.id.btn_curve_dynamic) to VibratorConfig.CURVE_DYNAMIC,
+                root.findViewById<TextView>(R.id.btn_curve_linear) to VibratorConfig.CURVE_LINEAR,
+            )
+        curveSummaryText = root.findViewById(R.id.text_curve_summary)
+        minFloorLayout = root.findViewById(R.id.layout_min_floor)
+        floorValueText = root.findViewById(R.id.text_floor_value)
+        minFloorSlider = root.findViewById(R.id.slider_min_floor)
+
+        customStudioCard = root.findViewById(R.id.card_custom_studio)
+        categoryTabsContainer = root.findViewById(R.id.category_tabs_container)
+        inspectorTitle = root.findViewById(R.id.inspector_title)
+        inspectorStrengthBadge = root.findViewById(R.id.inspector_strength_badge)
+        inspectorDesc = root.findViewById(R.id.inspector_desc)
+        categoryStrengthSlider = root.findViewById(R.id.slider_category_strength)
+        waveformPanel = root.findViewById(R.id.inspector_waveform_panel)
+        inspectorIllustration = root.findViewById(R.id.inspector_illustration)
+        waveformPickRow = root.findViewById(R.id.row_pick_waveform)
+        inspectorWaveformName = root.findViewById(R.id.inspector_waveform_name)
+        timedPanel = root.findViewById(R.id.inspector_timed_panel)
+        shapeShortRow = root.findViewById(R.id.row_shape_short_pulses)
+        shapeShortSwitch = root.findViewById(R.id.switch_shape_short)
+        biasValueText = root.findViewById(R.id.text_bias_value)
+        scaleBiasSlider = root.findViewById(R.id.slider_scale_bias)
+
+        auditionCard = root.findViewById(R.id.card_audition)
+        textureSlider = root.findViewById(R.id.slider_test_texture)
+        hardwareInfoText = root.findViewById(R.id.text_hardware_info)
     }
 
-    override fun onPreferenceChange(preference: Preference, newValue: Any): Boolean {
-        when (preference.key) {
-            KEY_SCALE_BIAS -> {
-                putSecureInt(
-                    VibratorTunerWrapper.SECURE_KEY_SCALE_BIAS,
-                    (newValue as Int).coerceIn(-2, 2),
-                )
-                pushCurrentConfigToHal()
+    private fun buildCategoryTabs(ctx: Context) {
+        val density = resources.displayMetrics.density
+        val padH = (12 * density).toInt()
+        val padV = (7 * density).toInt()
+        val gapEnd = (8 * density).toInt()
+
+        categoryTabsContainer.removeAllViews()
+        categoryTabViews =
+            CATEGORIES.mapIndexed { index, _ ->
+                TextView(ctx).apply {
+                    isClickable = true
+                    isFocusable = true
+                    setPadding(padH, padV, padH, padV)
+                    setTextAppearance(R.style.TextAppearance_SettingsLib_LabelMedium)
+                    layoutParams =
+                        LinearLayout.LayoutParams(
+                                LinearLayout.LayoutParams.WRAP_CONTENT,
+                                LinearLayout.LayoutParams.WRAP_CONTENT,
+                            )
+                            .apply { if (index + 1 < CATEGORIES.size) marginEnd = gapEnd }
+                    setOnClickListener {
+                        if (selectedCategoryIndex != index) {
+                            selectedCategoryIndex = index
+                            refreshUi()
+                            playTestPattern(TestPattern.TICK)
+                        }
+                    }
+                    categoryTabsContainer.addView(this)
+                }
             }
-            in strengthPrefs -> {
-                val (pref, binding) = strengthPrefs[preference.key] ?: return false
-                val gainPct = sliderTickToGainPct(newValue as Int)
-                putSecureInt(binding.secureKey, gainPct)
-                pref.summary = strengthSummaryLabel(gainPct)
-                pushCurrentConfigToHal()
-                mainHandler.postDelayed(
-                    { playSinglePrimitive(binding.previewPrimitive, binding.previewScale) },
-                    60L,
-                )
-            }
-            else -> return false
-        }
-        return true
     }
 
-    private fun setupTestPad() {
-        (findPreference(KEY_TEST_ACTIONS_1) as? ActionButtonsPreference)?.apply {
-            setButton1Text(R.string.haptics_test_tick)
-            setButton1Icon(R.drawable.ic_haptics_tick)
-            setButton1OnClickListener { playTestPattern(TestPattern.TICK) }
+    private fun setupListeners() {
+        val root = requireView()
 
-            setButton2Text(R.string.haptics_test_key_press)
-            setButton2Icon(R.drawable.ic_haptics_tap)
-            setButton2OnClickListener { playTestPattern(TestPattern.KEY_PRESS) }
+        for ((card, _, profileId) in profileCards) {
+            card.setOnClickListener { selectProfile(profileId) }
+        }
+        customProfileRow.setOnClickListener { selectProfile(VibratorConfig.PROFILE_CUSTOM) }
 
-            setButton3Text(R.string.haptics_test_key_tap)
-            setButton3Icon(R.drawable.ic_haptics_pulse)
-            setButton3OnClickListener { playTestPattern(TestPattern.KEY_TAP) }
-
-            setButton4Text(R.string.haptics_test_double_tap)
-            setButton4Icon(R.drawable.ic_haptics_double)
-            setButton4OnClickListener { playTestPattern(TestPattern.DOUBLE_TAP) }
+        for ((btn, curveId) in curveButtons) {
+            btn.setOnClickListener {
+                putSecureInt(VibratorTunerWrapper.SECURE_KEY_GAIN_CURVE, curveId)
+                pushCurrentConfigToHal()
+                refreshUi()
+                mainHandler.postDelayed({ playTestPattern(TestPattern.KEY_TAP) }, 50L)
+            }
         }
 
-        (findPreference(KEY_TEST_ACTIONS_2) as? ActionButtonsPreference)?.apply {
-            setButton1Text(R.string.haptics_test_gesture)
-            setButton1Icon(R.drawable.ic_haptics_gesture)
-            setButton1OnClickListener { playTestPattern(TestPattern.GESTURE) }
+        minFloorSlider.apply {
+            valueFrom = VibratorConfig.STRENGTH_MIN.toFloat()
+            valueTo = 45f
+            stepSize = 1f
+            setLabelFormatter(LabelFormatter { v -> "${v.toInt()}%" })
+            addOnChangeListener { _, value, fromUser ->
+                if (!updatingUi && fromUser) floorValueText.text = "${value.toInt()}%"
+            }
+            addOnSliderTouchListener(
+                object : Slider.OnSliderTouchListener {
+                    override fun onStartTrackingTouch(slider: Slider) {}
 
-            setButton2Text(R.string.haptics_test_confirm)
-            setButton2Icon(R.drawable.ic_haptics_double)
-            setButton2OnClickListener { playTestPattern(TestPattern.CONFIRM) }
-
-            setButton3Text(R.string.haptics_test_heavy)
-            setButton3Icon(R.drawable.ic_haptics_heavy)
-            setButton3OnClickListener { playTestPattern(TestPattern.HEAVY) }
-
-            setButton4Text(R.string.haptics_test_reset)
-            setButton4Icon(R.drawable.ic_haptics_reset)
-            setButton4OnClickListener { resetCalibration() }
-        }
-
-        (findPreference(KEY_TEST_SLIDER) as? SliderPreference)?.apply {
-            isPersistent = false
-            min = 0
-            max = 20
-            sliderIncrement = 1
-            value = 10
-            setTickVisible(false)
-            setShowSliderValue(false)
-            setExtraChangeListener(
-                Slider.OnChangeListener { _, _, fromUser ->
-                    if (fromUser) playTestPattern(TestPattern.SLIDER_TICK)
+                    override fun onStopTrackingTouch(slider: Slider) {
+                        val floor = VibratorTunerWrapper.normalizeFloorPct(slider.value.toInt())
+                        putSecureInt(VibratorTunerWrapper.SECURE_KEY_MIN_GAIN_FLOOR, floor)
+                        pushCurrentConfigToHal()
+                        mainHandler.postDelayed({ playTestPattern(TestPattern.KEY_TAP) }, 50L)
+                    }
                 }
             )
         }
+
+        root.findViewById<View>(R.id.btn_from_preset).setOnClickListener { showLoadPresetDialog() }
+        root.findViewById<View>(R.id.btn_profiles).setOnClickListener { showSavedProfilesMenu(it) }
+        root.findViewById<View>(R.id.btn_reset_custom).setOnClickListener { resetCalibration() }
+
+        categoryStrengthSlider.apply {
+            valueFrom = SLIDER_OFF_TICK.toFloat()
+            valueTo = VibratorConfig.STRENGTH_STRONG.toFloat()
+            stepSize = 1f
+            setLabelFormatter(LabelFormatter { v -> strengthShortLabel(v.toInt()) })
+            addOnChangeListener { _, value, fromUser ->
+                if (!updatingUi && fromUser) {
+                    val gainPct = sliderTickToGainPct(value.toInt())
+                    inspectorStrengthBadge.text = strengthShortLabelFromPct(gainPct)
+                    val spec = CATEGORIES[selectedCategoryIndex]
+                    categoryTabViews[selectedCategoryIndex].text =
+                        "${getString(spec.tabLabelRes)} · ${strengthShortLabelFromPct(gainPct)}"
+                }
+            }
+            addOnSliderTouchListener(
+                object : Slider.OnSliderTouchListener {
+                    override fun onStartTrackingTouch(slider: Slider) {}
+
+                    override fun onStopTrackingTouch(slider: Slider) {
+                        val spec = CATEGORIES[selectedCategoryIndex]
+                        val gainPct = sliderTickToGainPct(slider.value.toInt())
+                        putSecureInt(spec.strengthKey, gainPct)
+                        pushCurrentConfigToHal()
+                        refreshUi()
+                        mainHandler.postDelayed({ previewCategory(spec) }, 50L)
+                    }
+                }
+            )
+        }
+
+        inspectorIllustration.setOnClickListener { previewCategory(CATEGORIES[selectedCategoryIndex]) }
+        waveformPickRow.setOnClickListener {
+            val spec = CATEGORIES[selectedCategoryIndex]
+            if (spec.effectKey != null) showWaveformPickerDialog(spec)
+        }
+
+        shapeShortRow.setOnClickListener { shapeShortSwitch.toggle() }
+        shapeShortSwitch.setOnCheckedChangeListener { _, isChecked ->
+            if (updatingUi) return@setOnCheckedChangeListener
+            putSecureInt(
+                VibratorTunerWrapper.SECURE_KEY_SHAPE_SHORT_PULSES,
+                if (isChecked) 1 else 0,
+            )
+            pushCurrentConfigToHal()
+            mainHandler.postDelayed({ playTimedPreview(25L) }, 50L)
+        }
+
+        scaleBiasSlider.apply {
+            valueFrom = -2f
+            valueTo = 2f
+            stepSize = 1f
+            setLabelFormatter(LabelFormatter { v -> formatBiasPct(v.toInt()) })
+            addOnChangeListener { _, value, fromUser ->
+                if (!updatingUi && fromUser) biasValueText.text = formatBiasPct(value.toInt())
+            }
+            addOnSliderTouchListener(
+                object : Slider.OnSliderTouchListener {
+                    override fun onStartTrackingTouch(slider: Slider) {}
+
+                    override fun onStopTrackingTouch(slider: Slider) {
+                        putSecureInt(
+                            VibratorTunerWrapper.SECURE_KEY_SCALE_BIAS,
+                            slider.value.toInt().coerceIn(-2, 2),
+                        )
+                        pushCurrentConfigToHal()
+                        mainHandler.postDelayed({ playTestPattern(TestPattern.KEY_TAP) }, 50L)
+                    }
+                }
+            )
+        }
+
+        root.findViewById<View>(R.id.pad_tick).setOnClickListener { playTestPattern(TestPattern.TICK) }
+        root.findViewById<View>(R.id.pad_click).setOnClickListener { playTestPattern(TestPattern.KEY_PRESS) }
+        root.findViewById<View>(R.id.pad_double).setOnClickListener { playTestPattern(TestPattern.DOUBLE_TAP) }
+        root.findViewById<View>(R.id.pad_heavy).setOnClickListener { playTestPattern(TestPattern.HEAVY) }
+        root.findViewById<View>(R.id.pad_gesture).setOnClickListener { playTestPattern(TestPattern.GESTURE) }
+        root.findViewById<View>(R.id.pad_confirm).setOnClickListener { playTestPattern(TestPattern.CONFIRM) }
+        root.findViewById<View>(R.id.pad_app_tap).setOnClickListener { playTestPattern(TestPattern.APP_TAP) }
+        root.findViewById<View>(R.id.pad_notify).setOnClickListener { playTestPattern(TestPattern.NOTIFY_PULSE) }
+
+        textureSlider.apply {
+            valueFrom = 0f
+            valueTo = 20f
+            stepSize = 1f
+            value = 10f
+            labelBehavior = com.google.android.material.slider.LabelFormatter.LABEL_GONE
+            addOnChangeListener { _, _, fromUser ->
+                if (fromUser) playTestPattern(TestPattern.SLIDER_TICK)
+            }
+        }
+    }
+
+    private fun selectProfile(profileId: Int) {
+        putSecureInt(VibratorTunerWrapper.SECURE_KEY_PROFILE, profileId)
+        pushCurrentConfigToHal()
+        refreshUi()
+        playTestPattern(TestPattern.KEY_TAP)
     }
 
     private fun applySupportState() {
-        if (supported) return
-        introPref?.title = getString(R.string.haptics_unavailable_summary)
-        for ((card, _) in profileCards) card.isEnabled = false
-        waveformGuidePref?.isEnabled = false
-        testCategory?.isEnabled = false
-        customStrengthCategory?.isEnabled = false
-        customWaveformCategory?.isEnabled = false
-        savedProfilesCategory?.isEnabled = false
+        if (supported) {
+            unavailableBanner.visibility = View.GONE
+            return
+        }
+        unavailableBanner.visibility = View.VISIBLE
+        responseCard.visibility = View.GONE
+        customStudioCard.visibility = View.GONE
+        auditionCard.visibility = View.GONE
+        hardwareInfoText.text = getString(R.string.haptics_hardware_info_fallback)
+        for ((card, _, _) in profileCards) card.isEnabled = false
+        customProfileRow.isEnabled = false
     }
 
     private fun refreshUi() {
-        if (!supported) return
-        val cfg = VibratorTunerWrapper.readConfig(context.contentResolver)
+        if (!supported || view == null) return
+        val ctx = requireContext()
+        val cfg = VibratorTunerWrapper.readConfig(ctx.contentResolver)
 
-        for ((card, profileId) in profileCards) {
-            card.isChecked = (cfg.profile == profileId)
-        }
+        updatingUi = true
+        try {
+            val onPrimaryContainer =
+                ContextCompat.getColor(ctx, R.color.settingslib_materialColorOnPrimaryContainer)
+            val onSurface =
+                ContextCompat.getColor(ctx, R.color.settingslib_materialColorOnSurface)
+            val onSurfaceVar =
+                ContextCompat.getColor(ctx, R.color.settingslib_materialColorOnSurfaceVariant)
+            val onPrimary =
+                ContextCompat.getColor(ctx, R.color.settingslib_materialColorOnPrimary)
 
-        val isCustom = (cfg.profile == VibratorConfig.PROFILE_CUSTOM)
-        waveformGuidePref?.isVisible = isCustom
-        customStrengthCategory?.isVisible = isCustom
-        customWaveformCategory?.isVisible = isCustom
-        savedProfilesCategory?.isVisible = isCustom
-
-        val secureValues =
-            mapOf(
-                VibratorTunerWrapper.SECURE_KEY_CLICK_EFFECT to cfg.clickEffectId,
-                VibratorTunerWrapper.SECURE_KEY_CLICK_STRENGTH to cfg.clickMaxStrength,
-                VibratorTunerWrapper.SECURE_KEY_TICK_EFFECT to cfg.tickEffectId,
-                VibratorTunerWrapper.SECURE_KEY_TICK_STRENGTH to cfg.tickMaxStrength,
-                VibratorTunerWrapper.SECURE_KEY_HEAVY_EFFECT to cfg.heavyEffectId,
-                VibratorTunerWrapper.SECURE_KEY_HEAVY_STRENGTH to cfg.heavyMaxStrength,
-                VibratorTunerWrapper.SECURE_KEY_SLIDER_EFFECT to cfg.sliderEffectId,
-                VibratorTunerWrapper.SECURE_KEY_SLIDER_STRENGTH to cfg.sliderStrength,
-                VibratorTunerWrapper.SECURE_KEY_QUICK_RISE_EFFECT to cfg.quickRiseEffectId,
-                VibratorTunerWrapper.SECURE_KEY_QUICK_RISE_STRENGTH to cfg.quickRiseMaxStrength,
-                VibratorTunerWrapper.SECURE_KEY_QUICK_FALL_EFFECT to cfg.quickFallEffectId,
-                VibratorTunerWrapper.SECURE_KEY_QUICK_FALL_STRENGTH to cfg.quickFallMaxStrength,
-                VibratorTunerWrapper.SECURE_KEY_SLOW_RISE_EFFECT to cfg.slowRiseEffectId,
-                VibratorTunerWrapper.SECURE_KEY_SLOW_RISE_STRENGTH to cfg.slowRiseMaxStrength,
-                VibratorTunerWrapper.SECURE_KEY_SPIN_EFFECT to cfg.spinEffectId,
-                VibratorTunerWrapper.SECURE_KEY_SPIN_STRENGTH to cfg.spinMaxStrength,
-            )
-
-        for ((pref, binding) in strengthPrefs.values) {
-            val gainPct =
-                VibratorTunerWrapper.normalizeGainPct(
-                    secureValues[binding.secureKey] ?: VibratorConfig.STRENGTH_MEDIUM
+            for ((card, labels, profileId) in profileCards) {
+                val active = (cfg.profile == profileId)
+                card.setBackgroundResource(
+                    if (active) R.drawable.bg_haptics_preset_selected
+                    else R.drawable.bg_haptics_preset_unselected
                 )
-            pref.value = gainPctToSliderTick(gainPct)
-            pref.summary = strengthSummaryLabel(gainPct)
+                labels.first.setTextColor(if (active) onPrimaryContainer else onSurface)
+                labels.second.setTextColor(if (active) onPrimaryContainer else onSurfaceVar)
+            }
+
+            val isCustom = (cfg.profile == VibratorConfig.PROFILE_CUSTOM)
+            customProfileRow.setBackgroundResource(
+                if (isCustom) R.drawable.bg_haptics_preset_selected
+                else R.drawable.bg_haptics_preset_unselected
+            )
+            customProfileTitle.setTextColor(if (isCustom) onPrimaryContainer else onSurface)
+            customProfileSub.setTextColor(if (isCustom) onPrimaryContainer else onSurfaceVar)
+
+            val activeSaved = VibratorTunerWrapper.getActiveSavedProfileName(ctx.contentResolver)
+            val savedProfiles = VibratorTunerWrapper.getSavedProfiles(ctx.contentResolver)
+            val hasSavedMatch =
+                savedProfiles.any { it.name.equals(activeSaved, ignoreCase = true) }
+            if (isCustom && hasSavedMatch) {
+                savedProfileBadge.visibility = View.VISIBLE
+                savedProfileBadge.text = activeSaved
+            } else {
+                savedProfileBadge.visibility = View.GONE
+            }
+
+            val isStock = (cfg.profile == VibratorConfig.PROFILE_STOCK)
+            responseCard.visibility = if (isStock) View.GONE else View.VISIBLE
+            if (!isStock) {
+                for ((btn, curveId) in curveButtons) {
+                    val active = (cfg.gainCurve == curveId)
+                    if (active) {
+                        btn.setBackgroundResource(R.drawable.bg_haptics_pill_selected)
+                        btn.setTextColor(onPrimary)
+                    } else {
+                        btn.background = null
+                        btn.setTextColor(onSurfaceVar)
+                    }
+                }
+                curveSummaryText.text =
+                    when (cfg.gainCurve) {
+                        VibratorConfig.CURVE_DYNAMIC -> getString(R.string.haptics_gain_curve_dynamic_summary)
+                        VibratorConfig.CURVE_LINEAR -> getString(R.string.haptics_gain_curve_linear_summary)
+                        else -> getString(R.string.haptics_gain_curve_cap_summary)
+                    }
+                val showFloor = (cfg.gainCurve != VibratorConfig.CURVE_LINEAR)
+                minFloorLayout.visibility = if (showFloor) View.VISIBLE else View.GONE
+                val floor = VibratorTunerWrapper.normalizeFloorPct(cfg.minGainFloor)
+                floorValueText.text = "$floor%"
+                minFloorSlider.value = floor.toFloat()
+            }
+
+            customStudioCard.visibility = if (isCustom) View.VISIBLE else View.GONE
+            if (isCustom) {
+                refreshCustomStudio(cfg, onPrimary, onSurface)
+            }
+        } finally {
+            updatingUi = false
+        }
+    }
+
+    private fun refreshCustomStudio(cfg: VibratorConfig, onPrimary: Int, onSurface: Int) {
+        CATEGORIES.forEachIndexed { index, spec ->
+            val tab = categoryTabViews[index]
+            val gainPct = VibratorTunerWrapper.normalizeGainPct(spec.readStrength(cfg))
+            tab.text = "${getString(spec.tabLabelRes)} · ${strengthShortLabelFromPct(gainPct)}"
+            val active = (index == selectedCategoryIndex)
+            tab.setBackgroundResource(
+                if (active) R.drawable.bg_haptics_pill_selected
+                else R.drawable.bg_haptics_pill_unselected
+            )
+            tab.setTextColor(if (active) onPrimary else onSurface)
         }
 
-        for ((pref, binding) in effectPrefs.values) {
-            val effectId = secureValues[binding.secureKey] ?: binding.defaultValue
-            pref.summary = entryLabelForEffect(binding, effectId)
+        val spec = CATEGORIES[selectedCategoryIndex]
+        val gainPct = VibratorTunerWrapper.normalizeGainPct(spec.readStrength(cfg))
+        inspectorTitle.setText(spec.titleRes)
+        inspectorDesc.setText(spec.descRes)
+        inspectorStrengthBadge.text = strengthShortLabelFromPct(gainPct)
+        categoryStrengthSlider.value = gainPctToSliderTick(gainPct).toFloat()
+
+        if (spec.effectKey != null && spec.readEffectId != null) {
+            waveformPanel.visibility = View.VISIBLE
+            timedPanel.visibility = View.GONE
+            inspectorIllustration.setImageResource(spec.illustrationRes)
+            val effectId = spec.readEffectId.invoke(cfg)
+            inspectorWaveformName.text = entryLabelForEffect(spec, effectId)
+        } else {
+            waveformPanel.visibility = View.GONE
+            timedPanel.visibility = View.VISIBLE
+            shapeShortSwitch.isChecked = cfg.shapeShortPulses
         }
 
-        scaleBiasSlider?.value = cfg.scaleBias.coerceIn(-2, 2)
-
-        refreshSavedProfileSummary()
+        val bias = cfg.scaleBias.coerceIn(-2, 2)
+        biasValueText.text = formatBiasPct(bias)
+        scaleBiasSlider.value = bias.toFloat()
     }
 
     private fun loadHardwareTelemetry() {
-        if (!supported) {
-            hardwareInfoPref?.title = getString(R.string.haptics_hardware_info_fallback)
-            return
-        }
+        if (!supported) return
         ioExecutor.execute {
             val telemetry = VibratorTunerWrapper.getHardwareTelemetry()
             mainHandler.post {
                 if (!isAdded) return@post
-                hardwareInfoPref?.title =
+                hardwareInfoText.text =
                     when {
                         telemetry != null && telemetry.first > 0f && telemetry.second > 0f ->
                             getString(
@@ -382,67 +557,80 @@ class HapticsSettingsFragment :
     }
 
     private fun resetCalibration() {
-        VibratorTunerWrapper.resetSettings(context.contentResolver)
+        val ctx = requireContext()
+        VibratorTunerWrapper.resetSettings(ctx.contentResolver)
         pushCurrentConfigToHal()
+        refreshUi()
         playTestPattern(TestPattern.CONFIRM)
     }
 
     private fun pushCurrentConfigToHal() {
-        val cfg = VibratorTunerWrapper.readConfig(context.contentResolver)
+        val cfg = VibratorTunerWrapper.readConfig(requireContext().contentResolver)
         ioExecutor.execute { VibratorTunerWrapper.applyConfig(cfg, waitForDeclared = false) }
     }
 
     private fun putSecureInt(key: String, value: Int) {
-        Settings.Secure.putIntForUser(context.contentResolver, key, value, UserHandle.USER_CURRENT)
+        Settings.Secure.putIntForUser(
+            requireContext().contentResolver,
+            key,
+            value,
+            UserHandle.USER_CURRENT,
+        )
+    }
+
+    private fun previewCategory(spec: CategorySpec) {
+        if (spec.previewOneShotMs > 0L) {
+            playTimedPreview(spec.previewOneShotMs)
+        } else {
+            playSinglePrimitive(spec.previewPrimitive, spec.previewScale)
+        }
     }
 
     private fun sliderTickToGainPct(tick: Int): Int =
         if (tick <= SLIDER_OFF_TICK) VibratorConfig.STRENGTH_OFF
-        else tick.coerceIn(VibratorConfig.STRENGTH_LIGHT, VibratorConfig.STRENGTH_STRONG)
+        else tick.coerceIn(VibratorConfig.STRENGTH_MIN, VibratorConfig.STRENGTH_STRONG)
 
     private fun gainPctToSliderTick(gainPct: Int): Int =
         if (gainPct <= VibratorConfig.STRENGTH_OFF) SLIDER_OFF_TICK
-        else gainPct.coerceIn(VibratorConfig.STRENGTH_LIGHT, VibratorConfig.STRENGTH_STRONG)
+        else gainPct.coerceIn(VibratorConfig.STRENGTH_MIN, VibratorConfig.STRENGTH_STRONG)
 
-    private fun strengthShortLabel(sliderTick: Int): String {
-        val gainPct = sliderTickToGainPct(sliderTick)
-        return if (gainPct <= VibratorConfig.STRENGTH_OFF) "0%" else "$gainPct%"
+    private fun strengthShortLabel(sliderTick: Int): String =
+        strengthShortLabelFromPct(sliderTickToGainPct(sliderTick))
+
+    private fun strengthShortLabelFromPct(gainPct: Int): String =
+        if (gainPct <= VibratorConfig.STRENGTH_OFF) getString(R.string.haptics_strength_off)
+        else "$gainPct%"
+
+    private fun formatBiasPct(bias: Int): String {
+        val pct = bias * 10
+        return if (pct > 0) "+$pct%" else "$pct%"
     }
 
-    private fun strengthSummaryLabel(gainPct: Int): String =
-        when (val normalized = VibratorTunerWrapper.normalizeGainPct(gainPct)) {
-            VibratorConfig.STRENGTH_OFF -> getString(R.string.haptics_strength_off)
-            VibratorConfig.STRENGTH_LIGHT -> getString(R.string.haptics_strength_light)
-            VibratorConfig.STRENGTH_MEDIUM -> getString(R.string.haptics_strength_medium)
-            VibratorConfig.STRENGTH_STRONG -> getString(R.string.haptics_strength_strong)
-            else -> getString(R.string.haptics_strength_custom, normalized)
-        }
-
-    private fun entryLabelForEffect(binding: EffectBinding, effectId: Int): String {
-        val entries = resources.getStringArray(binding.entriesResId)
-        val values = resources.getStringArray(binding.valuesResId)
+    private fun entryLabelForEffect(spec: CategorySpec, effectId: Int): String {
+        val entries = resources.getStringArray(spec.entriesRes)
+        val values = resources.getStringArray(spec.valuesRes)
         val target = effectId.toString()
         val index = values.indexOf(target).let { if (it >= 0) it else 0 }
         return entries.getOrNull(index) ?: target
     }
 
-    private fun showWaveformPickerDialog(pref: Preference, binding: EffectBinding) {
+    private fun showWaveformPickerDialog(spec: CategorySpec) {
         val ctx = context ?: return
+        val effectKey = spec.effectKey ?: return
         val view =
             LayoutInflater.from(ctx).inflate(R.layout.dialog_haptics_waveform_picker, null)
         view.findViewById<ImageView>(R.id.waveform_illustration)
-            .setImageResource(binding.illustrationResId)
-        view.findViewById<TextView>(R.id.waveform_description)
-            .setText(binding.descriptionResId)
+            .setImageResource(spec.illustrationRes)
+        view.findViewById<TextView>(R.id.waveform_description).setText(spec.descRes)
 
         val radioGroup = view.findViewById<RadioGroup>(R.id.waveform_radio_group)
-        val entries = resources.getStringArray(binding.entriesResId)
-        val values = resources.getStringArray(binding.valuesResId)
+        val entries = resources.getStringArray(spec.entriesRes)
+        val values = resources.getStringArray(spec.valuesRes)
         val currentValue =
             Settings.Secure.getIntForUser(
                     ctx.contentResolver,
-                    binding.secureKey,
-                    binding.defaultValue,
+                    effectKey,
+                    spec.defaultEffectId,
                     UserHandle.USER_CURRENT,
                 )
                 .toString()
@@ -459,170 +647,104 @@ class HapticsSettingsFragment :
             radioGroup.addView(rb)
             rb.setOnClickListener {
                 val intValue = valueStr.toIntOrNull() ?: return@setOnClickListener
-                putSecureInt(binding.secureKey, intValue)
-                pref.summary = label
+                putSecureInt(effectKey, intValue)
                 pushCurrentConfigToHal()
-                mainHandler.postDelayed(
-                    { playSinglePrimitive(binding.previewPrimitive, binding.previewScale) },
-                    60L,
-                )
+                refreshUi()
+                mainHandler.postDelayed({ previewCategory(spec) }, 60L)
             }
         }
 
         AlertDialog.Builder(ctx)
-            .setTitle(pref.title)
+            .setTitle(spec.titleRes)
             .setView(view)
             .setPositiveButton(android.R.string.ok, null)
             .show()
     }
 
-    private fun showWaveformGuideDialog() {
+    private fun showLoadPresetDialog() {
         val ctx = context ?: return
-        val inflater = LayoutInflater.from(ctx)
-        val root = inflater.inflate(R.layout.dialog_haptics_waveform_guide, null)
-        val container = root.findViewById<LinearLayout>(R.id.waveform_guide_container)
-        val cfg = VibratorTunerWrapper.readConfig(ctx.contentResolver)
-        val currentIds =
-            mapOf(
-                VibratorTunerWrapper.SECURE_KEY_CLICK_EFFECT to cfg.clickEffectId,
-                VibratorTunerWrapper.SECURE_KEY_TICK_EFFECT to cfg.tickEffectId,
-                VibratorTunerWrapper.SECURE_KEY_HEAVY_EFFECT to cfg.heavyEffectId,
-                VibratorTunerWrapper.SECURE_KEY_SLIDER_EFFECT to cfg.sliderEffectId,
-                VibratorTunerWrapper.SECURE_KEY_QUICK_RISE_EFFECT to cfg.quickRiseEffectId,
-                VibratorTunerWrapper.SECURE_KEY_QUICK_FALL_EFFECT to cfg.quickFallEffectId,
-                VibratorTunerWrapper.SECURE_KEY_SLOW_RISE_EFFECT to cfg.slowRiseEffectId,
-                VibratorTunerWrapper.SECURE_KEY_SPIN_EFFECT to cfg.spinEffectId,
+        val presets =
+            listOf(
+                VibratorConfig.PROFILE_BALANCED to getString(R.string.haptics_profile_balanced_title),
+                VibratorConfig.PROFILE_CRISP_TIGHT to getString(R.string.haptics_profile_crisp_tight_title),
+                VibratorConfig.PROFILE_THIN_LIGHT to getString(R.string.haptics_profile_thin_light_title),
+                VibratorConfig.PROFILE_STOCK to getString(R.string.haptics_profile_stock_title),
             )
-
-        for (binding in EFFECT_BINDINGS) {
-            val item = inflater.inflate(R.layout.item_haptics_waveform_guide, container, false)
-            item.findViewById<ImageView>(R.id.guide_illustration)
-                .setImageResource(binding.illustrationResId)
-            item.findViewById<TextView>(R.id.guide_title).text =
-                effectPrefs[binding.prefKey]?.first?.title ?: binding.prefKey
-            val effectId = currentIds[binding.secureKey] ?: binding.defaultValue
-            item.findViewById<TextView>(R.id.guide_current_effect).text =
-                entryLabelForEffect(binding, effectId)
-            item.findViewById<TextView>(R.id.guide_description)
-                .setText(binding.descriptionResId)
-            item.setOnClickListener {
-                playSinglePrimitive(binding.previewPrimitive, binding.previewScale)
-            }
-            container.addView(item)
-        }
-
+        val labels = presets.map { it.second }.toTypedArray()
         AlertDialog.Builder(ctx)
-            .setTitle(R.string.haptics_waveform_guide_title)
-            .setView(root)
-            .setPositiveButton(android.R.string.ok, null)
+            .setTitle(R.string.haptics_load_preset_title)
+            .setItems(labels) { _, which ->
+                val (presetId, presetLabel) = presets[which]
+                VibratorTunerWrapper.applyPresetToCustom(ctx.contentResolver, presetId)
+                pushCurrentConfigToHal()
+                refreshUi()
+                playTestPattern(TestPattern.CONFIRM)
+                Toast.makeText(
+                        ctx,
+                        getString(R.string.haptics_load_preset_toast, presetLabel),
+                        Toast.LENGTH_SHORT,
+                    )
+                    .show()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
             .show()
     }
 
-    private fun setupSavedProfileControls() {
-        savedProfileSelectPref?.apply {
-            isPersistent = false
-            setOnPreferenceClickListener { pref ->
-                showSavedProfilePopupMenu(pref)
-                true
-            }
-        }
-
-        savedProfileActions?.apply {
-            setButton1Text(R.string.haptics_action_save)
-            setButton1Icon(R.drawable.ic_haptics_save)
-            setButton1OnClickListener { showSaveProfileDialog() }
-
-            setButton2Text(R.string.haptics_action_export)
-            setButton2Icon(R.drawable.ic_haptics_export)
-            setButton2OnClickListener { showExportProfileDialog() }
-
-            setButton3Text(R.string.haptics_action_import)
-            setButton3Icon(R.drawable.ic_haptics_import)
-            setButton3OnClickListener { showImportProfileDialog() }
-
-            setButton4Text(R.string.haptics_action_delete)
-            setButton4Icon(R.drawable.ic_haptics_delete)
-            setButton4OnClickListener { showDeleteProfileDialog() }
-        }
-    }
-
-    private fun refreshSavedProfileSummary() {
+    private fun showSavedProfilesMenu(anchor: View) {
         val ctx = context ?: return
         val saved = VibratorTunerWrapper.getSavedProfiles(ctx.contentResolver)
         val activeName = VibratorTunerWrapper.getActiveSavedProfileName(ctx.contentResolver)
-        val hasActive = saved.any { it.name.equals(activeName, ignoreCase = true) }
-
-        savedProfileSelectPref?.summary =
-            when {
-                saved.isEmpty() -> getString(R.string.haptics_saved_profile_none)
-                hasActive ->
-                    getString(R.string.haptics_saved_profile_summary_active, activeName, saved.size)
-                else -> getString(R.string.haptics_saved_profile_summary_pick, saved.size)
-            }
-        savedProfileActions?.setButton4Enabled(saved.isNotEmpty())
-    }
-
-    private fun findPreferenceRowView(pref: Preference): View? {
-        val rv = listView ?: return null
-        val targetTitle = pref.title?.toString() ?: return rv
-        for (i in 0 until rv.childCount) {
-            val child = rv.getChildAt(i)
-            val titleView = child.findViewById<TextView>(android.R.id.title)
-            if (titleView?.text?.toString() == targetTitle) {
-                return child
-            }
-        }
-        return rv
-    }
-
-    private fun showSavedProfilePopupMenu(pref: Preference) {
-        val ctx = context ?: return
-        val saved = VibratorTunerWrapper.getSavedProfiles(ctx.contentResolver)
-        val activeName = VibratorTunerWrapper.getActiveSavedProfileName(ctx.contentResolver)
-        val anchor = findPreferenceRowView(pref) ?: return
         val popup = PopupMenu(ctx, anchor)
         val menu = popup.menu
 
         saved.forEachIndexed { index, item ->
             val label =
-                if (item.name.equals(activeName, ignoreCase = true)) {
-                    "\u2713 ${item.name}"
-                } else {
-                    item.name
-                }
+                if (item.name.equals(activeName, ignoreCase = true)) "\u2713 ${item.name}"
+                else item.name
             menu.add(Menu.NONE, index, index, label)
         }
-        menu.add(Menu.NONE, MENU_ID_SAVE_NEW, saved.size, R.string.haptics_saved_profile_add_menu)
+        val base = saved.size + 10
+        menu.add(Menu.NONE, MENU_ID_SAVE, base, R.string.haptics_action_save)
+        menu.add(Menu.NONE, MENU_ID_EXPORT, base + 1, R.string.haptics_action_export)
+        menu.add(Menu.NONE, MENU_ID_IMPORT, base + 2, R.string.haptics_action_import)
+        if (saved.isNotEmpty()) {
+            menu.add(Menu.NONE, MENU_ID_DELETE, base + 3, R.string.haptics_action_delete)
+        }
 
         popup.setOnMenuItemClickListener { menuItem ->
-            if (menuItem.itemId == MENU_ID_SAVE_NEW) {
-                showSaveProfileDialog()
-                return@setOnMenuItemClickListener true
+            when (menuItem.itemId) {
+                MENU_ID_SAVE -> showSaveProfileDialog()
+                MENU_ID_EXPORT -> showExportProfileDialog()
+                MENU_ID_IMPORT -> showImportProfileDialog()
+                MENU_ID_DELETE -> showDeleteProfileDialog()
+                else -> {
+                    val chosen = saved.getOrNull(menuItem.itemId) ?: return@setOnMenuItemClickListener false
+                    VibratorTunerWrapper.applySavedProfile(ctx.contentResolver, chosen)
+                    pushCurrentConfigToHal()
+                    refreshUi()
+                    playTestPattern(TestPattern.CONFIRM)
+                    Toast.makeText(
+                            ctx,
+                            getString(R.string.haptics_loaded_toast, chosen.name),
+                            Toast.LENGTH_SHORT,
+                        )
+                        .show()
+                }
             }
-            val chosen = saved.getOrNull(menuItem.itemId) ?: return@setOnMenuItemClickListener false
-            VibratorTunerWrapper.applySavedProfile(ctx.contentResolver, chosen)
-            pushCurrentConfigToHal()
-            refreshUi()
-            playTestPattern(TestPattern.CONFIRM)
-            Toast.makeText(
-                    ctx,
-                    getString(R.string.haptics_loaded_toast, chosen.name),
-                    Toast.LENGTH_SHORT,
-                )
-                .show()
             true
         }
         popup.show()
     }
 
-    private fun buildWrappedInputBox(initialText: String, hintRes: Int, singleLine: Boolean): Pair<FrameLayout, EditText> {
-        val ctx = context!!
+    private fun buildWrappedInputBox(
+        initialText: String,
+        hintRes: Int,
+        singleLine: Boolean,
+    ): Pair<FrameLayout, EditText> {
+        val ctx = requireContext()
         val padH = (20 * resources.displayMetrics.density).toInt()
         val padV = (8 * resources.displayMetrics.density).toInt()
-        val container =
-            FrameLayout(ctx).apply {
-                setPadding(padH, padV, padH, 0)
-            }
+        val container = FrameLayout(ctx).apply { setPadding(padH, padV, padH, 0) }
         val input =
             EditText(ctx).apply {
                 setHint(hintRes)
@@ -648,9 +770,8 @@ class HapticsSettingsFragment :
         val activeName = VibratorTunerWrapper.getActiveSavedProfileName(cr)
         val savedCount = VibratorTunerWrapper.getSavedProfiles(cr).size
         val defaultName =
-            activeName.ifBlank { "Custom ${savedCount + 1}" }
+            activeName.ifEmpty { "Profile ${savedCount + 1}" }
         val (box, input) = buildWrappedInputBox(defaultName, R.string.haptics_save_dialog_hint, true)
-        input.setSelection(defaultName.length)
 
         AlertDialog.Builder(ctx)
             .setTitle(R.string.haptics_save_dialog_title)
@@ -660,56 +781,49 @@ class HapticsSettingsFragment :
                 val cfg = VibratorTunerWrapper.readConfig(cr)
                 val saved = VibratorTunerWrapper.savedProfileFromConfig(name, cfg)
                 VibratorTunerWrapper.saveCustomProfile(cr, saved)
-                refreshSavedProfileSummary()
-                Toast.makeText(
-                        ctx,
-                        getString(R.string.haptics_save_toast, saved.name),
-                        Toast.LENGTH_SHORT,
-                    )
-                    .show()
+                refreshUi()
+                playTestPattern(TestPattern.CONFIRM)
+                Toast.makeText(ctx, getString(R.string.haptics_save_toast, name), Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
     }
 
     private fun resolveTargetSavedProfile(): VibratorTunerWrapper.SavedCustomProfile {
-        val cr = context.contentResolver
+        val cr = requireContext().contentResolver
         val saved = VibratorTunerWrapper.getSavedProfiles(cr)
         val activeName = VibratorTunerWrapper.getActiveSavedProfileName(cr)
         return saved.firstOrNull { it.name.equals(activeName, ignoreCase = true) }
             ?: VibratorTunerWrapper.savedProfileFromConfig(
-                activeName.ifBlank { "Custom calibration" },
+                activeName.ifEmpty { "Custom" },
                 VibratorTunerWrapper.readConfig(cr),
             )
     }
 
     private fun showExportProfileDialog() {
         val ctx = context ?: return
-        val cr = ctx.contentResolver
-        val saved = VibratorTunerWrapper.getSavedProfiles(cr)
+        val saved = VibratorTunerWrapper.getSavedProfiles(ctx.contentResolver)
         if (saved.size > 1) {
-            val activeName = VibratorTunerWrapper.getActiveSavedProfileName(cr)
-            val labels = saved.map { it.name }.toTypedArray()
-            val preChecked =
-                saved.indexOfFirst { it.name.equals(activeName, ignoreCase = true) }.coerceAtLeast(0)
-            var chosenIdx = preChecked
+            val activeName = VibratorTunerWrapper.getActiveSavedProfileName(ctx.contentResolver)
+            val checked = saved.indexOfFirst { it.name.equals(activeName, ignoreCase = true) }.let { if (it >= 0) it else 0 }
+            val names = saved.map { it.name }.toTypedArray()
             AlertDialog.Builder(ctx)
                 .setTitle(R.string.haptics_action_export)
-                .setSingleChoiceItems(labels, preChecked) { _, which -> chosenIdx = which }
-                .setPositiveButton(android.R.string.ok) { _, _ ->
-                    showExportMethodDialog(saved[chosenIdx])
+                .setSingleChoiceItems(names, checked) { dialog, which ->
+                    dialog.dismiss()
+                    showExportMethodDialog(saved[which])
                 }
                 .setNegativeButton(android.R.string.cancel, null)
                 .show()
-            return
+        } else {
+            showExportMethodDialog(resolveTargetSavedProfile())
         }
-        showExportMethodDialog(resolveTargetSavedProfile())
     }
 
     private fun showExportMethodDialog(profile: VibratorTunerWrapper.SavedCustomProfile) {
         val ctx = context ?: return
-        val jsonText = profile.toJson().toString(2)
-        val options =
+        val json = profile.toJson().toString(2)
+        val items =
             arrayOf(
                 getString(R.string.haptics_export_save_file),
                 getString(R.string.haptics_export_share),
@@ -717,36 +831,36 @@ class HapticsSettingsFragment :
             )
         AlertDialog.Builder(ctx)
             .setTitle(getString(R.string.haptics_export_dialog_title, profile.name))
-            .setItems(options) { _, which ->
+            .setItems(items) { _, which ->
                 when (which) {
                     0 -> {
                         pendingExportProfile = profile
-                        val slug =
+                        val safeName =
                             profile.name
                                 .lowercase()
-                                .replace(Regex("[^a-z0-9]+"), "_")
+                                .replace(Regex("[^a-z0-9._-]+"), "_")
                                 .trim('_')
-                                .ifEmpty { "custom" }
+                                .ifEmpty { "haptic_profile" }
                         val intent =
                             Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                                 addCategory(Intent.CATEGORY_OPENABLE)
                                 type = "application/json"
-                                putExtra(Intent.EXTRA_TITLE, "haptics_$slug.json")
+                                putExtra(Intent.EXTRA_TITLE, "$safeName.json")
                             }
-                        runCatching { startActivityForResult(intent, REQ_EXPORT_FILE) }
+                        startActivityForResult(intent, REQ_EXPORT_FILE)
                     }
                     1 -> {
                         val shareIntent =
                             Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
-                                putExtra(Intent.EXTRA_SUBJECT, "Haptic profile: ${profile.name}")
-                                putExtra(Intent.EXTRA_TEXT, jsonText)
+                                putExtra(Intent.EXTRA_SUBJECT, "${profile.name}.json")
+                                putExtra(Intent.EXTRA_TEXT, json)
                             }
-                        startActivity(Intent.createChooser(shareIntent, profile.name))
+                        startActivity(Intent.createChooser(shareIntent, getString(R.string.haptics_action_export)))
                     }
                     2 -> {
-                        val cb = ctx.getSystemService(ClipboardManager::class.java)
-                        cb?.setPrimaryClip(ClipData.newPlainText(profile.name, jsonText))
+                        ctx.getSystemService(ClipboardManager::class.java)
+                            ?.setPrimaryClip(ClipData.newPlainText(profile.name, json))
                         Toast.makeText(
                                 ctx,
                                 getString(R.string.haptics_export_copied, profile.name),
@@ -756,60 +870,49 @@ class HapticsSettingsFragment :
                     }
                 }
             }
-            .setNegativeButton(android.R.string.cancel, null)
             .show()
     }
 
     private fun showImportProfileDialog() {
         val ctx = context ?: return
-        val options =
+        val items =
             arrayOf(
                 getString(R.string.haptics_import_from_file),
                 getString(R.string.haptics_import_paste),
             )
         AlertDialog.Builder(ctx)
             .setTitle(R.string.haptics_import_dialog_title)
-            .setItems(options) { _, which ->
-                when (which) {
-                    0 -> {
-                        val intent =
-                            Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                                addCategory(Intent.CATEGORY_OPENABLE)
-                                type = "*/*"
-                                putExtra(
-                                    Intent.EXTRA_MIME_TYPES,
-                                    arrayOf("application/json", "text/plain"),
-                                )
-                            }
-                        runCatching { startActivityForResult(intent, REQ_IMPORT_FILE) }
-                    }
-                    1 -> showPasteImportDialog()
+            .setItems(items) { _, which ->
+                if (which == 0) {
+                    val intent =
+                        Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "*/*"
+                            putExtra(
+                                Intent.EXTRA_MIME_TYPES,
+                                arrayOf("application/json", "text/plain"),
+                            )
+                        }
+                    startActivityForResult(intent, REQ_IMPORT_FILE)
+                } else {
+                    val (box, input) =
+                        buildWrappedInputBox("", R.string.haptics_import_paste_hint, false)
+                    AlertDialog.Builder(ctx)
+                        .setTitle(R.string.haptics_import_paste)
+                        .setView(box)
+                        .setPositiveButton(android.R.string.ok) { _, _ ->
+                            importProfileJson(input.text.toString())
+                        }
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .show()
                 }
             }
-            .setNegativeButton(android.R.string.cancel, null)
             .show()
     }
 
-    private fun showPasteImportDialog() {
+    private fun importProfileJson(rawJson: String) {
         val ctx = context ?: return
-        val cb = ctx.getSystemService(ClipboardManager::class.java)
-        val clipText = cb?.primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString().orEmpty().trim()
-        val initial = if (clipText.startsWith("{")) clipText else ""
-        val (box, input) = buildWrappedInputBox(initial, R.string.haptics_import_paste_hint, false)
-
-        AlertDialog.Builder(ctx)
-            .setTitle(R.string.haptics_import_paste)
-            .setView(box)
-            .setPositiveButton(android.R.string.ok) { _, _ ->
-                importProfileJson(input.text.toString())
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
-    }
-
-    private fun importProfileJson(raw: String) {
-        val ctx = context ?: return
-        val parsed = VibratorTunerWrapper.parseSavedProfileJson(raw)
+        val parsed = VibratorTunerWrapper.parseSavedProfileJson(rawJson)
         if (parsed == null) {
             Toast.makeText(ctx, R.string.haptics_import_invalid, Toast.LENGTH_SHORT).show()
             return
@@ -834,44 +937,50 @@ class HapticsSettingsFragment :
         val saved = VibratorTunerWrapper.getSavedProfiles(cr)
         if (saved.isEmpty()) return
         val activeName = VibratorTunerWrapper.getActiveSavedProfileName(cr)
-        val target =
-            saved.firstOrNull { it.name.equals(activeName, ignoreCase = true) } ?: saved.first()
+        val names = saved.map { it.name }.toTypedArray()
+        var chosenIdx = saved.indexOfFirst { it.name.equals(activeName, ignoreCase = true) }.let { if (it >= 0) it else 0 }
 
         AlertDialog.Builder(ctx)
-            .setTitle(getString(R.string.haptics_delete_dialog_title, target.name))
-            .setMessage(R.string.haptics_delete_dialog_message)
-            .setPositiveButton(R.string.haptics_action_delete) { _, _ ->
-                VibratorTunerWrapper.deleteSavedProfile(cr, target.name)
-                refreshSavedProfileSummary()
-                Toast.makeText(
-                        ctx,
-                        getString(R.string.haptics_delete_toast, target.name),
-                        Toast.LENGTH_SHORT,
-                    )
+            .setTitle(R.string.haptics_action_delete)
+            .setSingleChoiceItems(names, chosenIdx) { _, which -> chosenIdx = which }
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                val target = saved.getOrNull(chosenIdx) ?: return@setPositiveButton
+                AlertDialog.Builder(ctx)
+                    .setTitle(getString(R.string.haptics_delete_dialog_title, target.name))
+                    .setMessage(R.string.haptics_delete_dialog_message)
+                    .setPositiveButton(android.R.string.ok) { _, _ ->
+                        VibratorTunerWrapper.deleteSavedProfile(cr, target.name)
+                        refreshUi()
+                        Toast.makeText(
+                                ctx,
+                                getString(R.string.haptics_delete_toast, target.name),
+                                Toast.LENGTH_SHORT,
+                            )
+                            .show()
+                    }
+                    .setNegativeButton(android.R.string.cancel, null)
                     .show()
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
     }
 
+    @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         val ctx = context ?: return
-        val uri = data?.data
-        if (resultCode != Activity.RESULT_OK || uri == null) {
-            if (requestCode == REQ_EXPORT_FILE) pendingExportProfile = null
-            return
-        }
+        if (resultCode != Activity.RESULT_OK) return
+        val uri: Uri = data?.data ?: return
         when (requestCode) {
             REQ_EXPORT_FILE -> {
-                val profile = pendingExportProfile ?: resolveTargetSavedProfile()
+                val profile = pendingExportProfile ?: return
                 pendingExportProfile = null
                 val ok =
                     runCatching {
-                            ctx.contentResolver.openOutputStream(uri)?.use { os ->
-                                os.write(profile.toJson().toString(2).toByteArray(Charsets.UTF_8))
-                                true
-                            } ?: false
+                            ctx.contentResolver.openOutputStream(uri)?.use { stream ->
+                                stream.write(profile.toJson().toString(2).toByteArray(Charsets.UTF_8))
+                            }
+                            true
                         }
                         .getOrDefault(false)
                 Toast.makeText(
@@ -899,6 +1008,12 @@ class HapticsSettingsFragment :
     private fun playSinglePrimitive(primitiveId: Int, scale: Float) {
         val vib = vibrator ?: return
         val effect = VibrationEffect.startComposition().addPrimitive(primitiveId, scale).compose()
+        runCatching { vib.vibrate(effect, HARDWARE_ATTRS) }
+    }
+
+    private fun playTimedPreview(durationMs: Long) {
+        val vib = vibrator ?: return
+        val effect = VibrationEffect.createOneShot(durationMs, VibrationEffect.DEFAULT_AMPLITUDE)
         runCatching { vib.vibrate(effect, HARDWARE_ATTRS) }
     }
 
@@ -942,6 +1057,16 @@ class HapticsSettingsFragment :
                     VibrationEffect.startComposition()
                         .addPrimitive(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.13f)
                         .compose() to TOUCH_ATTRS
+                TestPattern.NOTIFY_PULSE ->
+                    VibrationEffect.createWaveform(
+                        longArrayOf(0L, 100L, 150L, 100L),
+                        -1,
+                    ) to NOTIFICATION_ATTRS
+                TestPattern.APP_TAP ->
+                    VibrationEffect.createOneShot(
+                        25L,
+                        VibrationEffect.DEFAULT_AMPLITUDE,
+                    ) to TOUCH_ATTRS
             }
         runCatching { vib.vibrate(effect, attrs) }
     }
@@ -955,177 +1080,148 @@ class HapticsSettingsFragment :
         CONFIRM,
         HEAVY,
         SLIDER_TICK,
+        NOTIFY_PULSE,
+        APP_TAP,
     }
 
     companion object {
-        private const val KEY_INTRO = "haptics_intro"
-        private const val KEY_TEST_CATEGORY = "haptics_test_category"
-        private const val KEY_TEST_ACTIONS_1 = "haptics_test_actions_1"
-        private const val KEY_TEST_ACTIONS_2 = "haptics_test_actions_2"
-        private const val KEY_TEST_SLIDER = "haptics_test_slider"
-        private const val KEY_CUSTOM_STRENGTH_CATEGORY = "haptics_custom_strength_category"
-        private const val KEY_CUSTOM_WAVEFORM_CATEGORY = "haptics_custom_waveform_category"
-        private const val KEY_WAVEFORM_GUIDE = "haptics_waveform_guide"
-        private const val KEY_SAVED_PROFILES_CATEGORY = "haptics_saved_profiles_category"
-        private const val KEY_SAVED_PROFILE_SELECT = "haptics_saved_profile_select"
-        private const val KEY_SAVED_PROFILE_ACTIONS = "haptics_saved_profile_actions"
-        private const val KEY_SCALE_BIAS = "haptics_scale_bias"
-        private const val KEY_HARDWARE_INFO = "haptics_hardware_info"
-        private const val SLIDER_OFF_TICK = 29
-        private const val MENU_ID_SAVE_NEW = 9001
+        private const val SLIDER_OFF_TICK = 9
+        private const val MENU_ID_SAVE = 9001
+        private const val MENU_ID_EXPORT = 9002
+        private const val MENU_ID_IMPORT = 9003
+        private const val MENU_ID_DELETE = 9004
         private const val REQ_EXPORT_FILE = 4101
         private const val REQ_IMPORT_FILE = 4102
 
-        private val PROFILE_ENTRIES =
+        private val CATEGORIES =
             listOf(
-                "haptics_profile_stock" to VibratorConfig.PROFILE_STOCK,
-                "haptics_profile_balanced" to VibratorConfig.PROFILE_BALANCED,
-                "haptics_profile_crisp_tight" to VibratorConfig.PROFILE_CRISP_TIGHT,
-                "haptics_profile_thin_light" to VibratorConfig.PROFILE_THIN_LIGHT,
-                "haptics_profile_custom" to VibratorConfig.PROFILE_CUSTOM,
-            )
-
-        private val STRENGTH_BINDINGS =
-            listOf(
-                StrengthBinding(
-                    "haptics_click_strength",
-                    VibratorTunerWrapper.SECURE_KEY_CLICK_STRENGTH,
-                    VibrationEffect.Composition.PRIMITIVE_CLICK,
-                    1.0f,
+                CategorySpec(
+                    tabLabelRes = R.string.haptics_tab_click,
+                    titleRes = R.string.haptics_click_effect_title,
+                    descRes = R.string.haptics_desc_click,
+                    strengthKey = VibratorTunerWrapper.SECURE_KEY_CLICK_STRENGTH,
+                    readStrength = { it.clickMaxStrength },
+                    effectKey = VibratorTunerWrapper.SECURE_KEY_CLICK_EFFECT,
+                    defaultEffectId = 88,
+                    readEffectId = { it.clickEffectId },
+                    previewPrimitive = VibrationEffect.Composition.PRIMITIVE_CLICK,
+                    previewScale = 1.0f,
+                    entriesRes = R.array.haptics_click_effect_entries,
+                    valuesRes = R.array.haptics_click_effect_values,
+                    illustrationRes = R.drawable.haptics_illus_click,
                 ),
-                StrengthBinding(
-                    "haptics_tick_strength",
-                    VibratorTunerWrapper.SECURE_KEY_TICK_STRENGTH,
-                    VibrationEffect.Composition.PRIMITIVE_TICK,
-                    1.0f,
+                CategorySpec(
+                    tabLabelRes = R.string.haptics_tab_tick,
+                    titleRes = R.string.haptics_tick_effect_title,
+                    descRes = R.string.haptics_desc_tick,
+                    strengthKey = VibratorTunerWrapper.SECURE_KEY_TICK_STRENGTH,
+                    readStrength = { it.tickMaxStrength },
+                    effectKey = VibratorTunerWrapper.SECURE_KEY_TICK_EFFECT,
+                    defaultEffectId = 86,
+                    readEffectId = { it.tickEffectId },
+                    previewPrimitive = VibrationEffect.Composition.PRIMITIVE_TICK,
+                    previewScale = 1.0f,
+                    entriesRes = R.array.haptics_tick_effect_entries,
+                    valuesRes = R.array.haptics_tick_effect_values,
+                    illustrationRes = R.drawable.haptics_illus_tick,
                 ),
-                StrengthBinding(
-                    "haptics_heavy_strength",
-                    VibratorTunerWrapper.SECURE_KEY_HEAVY_STRENGTH,
-                    VibrationEffect.Composition.PRIMITIVE_THUD,
-                    1.0f,
+                CategorySpec(
+                    tabLabelRes = R.string.haptics_tab_heavy,
+                    titleRes = R.string.haptics_heavy_effect_title,
+                    descRes = R.string.haptics_desc_heavy,
+                    strengthKey = VibratorTunerWrapper.SECURE_KEY_HEAVY_STRENGTH,
+                    readStrength = { it.heavyMaxStrength },
+                    effectKey = VibratorTunerWrapper.SECURE_KEY_HEAVY_EFFECT,
+                    defaultEffectId = 163,
+                    readEffectId = { it.heavyEffectId },
+                    previewPrimitive = VibrationEffect.Composition.PRIMITIVE_THUD,
+                    previewScale = 1.0f,
+                    entriesRes = R.array.haptics_heavy_effect_entries,
+                    valuesRes = R.array.haptics_heavy_effect_values,
+                    illustrationRes = R.drawable.haptics_illus_heavy,
                 ),
-                StrengthBinding(
-                    "haptics_slider_strength",
-                    VibratorTunerWrapper.SECURE_KEY_SLIDER_STRENGTH,
-                    VibrationEffect.Composition.PRIMITIVE_LOW_TICK,
-                    0.15f,
+                CategorySpec(
+                    tabLabelRes = R.string.haptics_tab_slider,
+                    titleRes = R.string.haptics_slider_effect_title,
+                    descRes = R.string.haptics_desc_slider,
+                    strengthKey = VibratorTunerWrapper.SECURE_KEY_SLIDER_STRENGTH,
+                    readStrength = { it.sliderStrength },
+                    effectKey = VibratorTunerWrapper.SECURE_KEY_SLIDER_EFFECT,
+                    defaultEffectId = 92,
+                    readEffectId = { it.sliderEffectId },
+                    previewPrimitive = VibrationEffect.Composition.PRIMITIVE_LOW_TICK,
+                    previewScale = 0.15f,
+                    entriesRes = R.array.haptics_slider_effect_entries,
+                    valuesRes = R.array.haptics_slider_effect_values,
+                    illustrationRes = R.drawable.haptics_illus_slider,
                 ),
-                StrengthBinding(
-                    "haptics_quick_rise_strength",
-                    VibratorTunerWrapper.SECURE_KEY_QUICK_RISE_STRENGTH,
-                    VibrationEffect.Composition.PRIMITIVE_QUICK_RISE,
-                    1.0f,
+                CategorySpec(
+                    tabLabelRes = R.string.haptics_tab_quick_rise,
+                    titleRes = R.string.haptics_quick_rise_effect_title,
+                    descRes = R.string.haptics_desc_quick_rise,
+                    strengthKey = VibratorTunerWrapper.SECURE_KEY_QUICK_RISE_STRENGTH,
+                    readStrength = { it.quickRiseMaxStrength },
+                    effectKey = VibratorTunerWrapper.SECURE_KEY_QUICK_RISE_EFFECT,
+                    defaultEffectId = 162,
+                    readEffectId = { it.quickRiseEffectId },
+                    previewPrimitive = VibrationEffect.Composition.PRIMITIVE_QUICK_RISE,
+                    previewScale = 1.0f,
+                    entriesRes = R.array.haptics_quick_rise_effect_entries,
+                    valuesRes = R.array.haptics_quick_rise_effect_values,
+                    illustrationRes = R.drawable.haptics_illus_quick_rise,
                 ),
-                StrengthBinding(
-                    "haptics_quick_fall_strength",
-                    VibratorTunerWrapper.SECURE_KEY_QUICK_FALL_STRENGTH,
-                    VibrationEffect.Composition.PRIMITIVE_QUICK_FALL,
-                    1.0f,
+                CategorySpec(
+                    tabLabelRes = R.string.haptics_tab_quick_fall,
+                    titleRes = R.string.haptics_quick_fall_effect_title,
+                    descRes = R.string.haptics_desc_quick_fall,
+                    strengthKey = VibratorTunerWrapper.SECURE_KEY_QUICK_FALL_STRENGTH,
+                    readStrength = { it.quickFallMaxStrength },
+                    effectKey = VibratorTunerWrapper.SECURE_KEY_QUICK_FALL_EFFECT,
+                    defaultEffectId = 188,
+                    readEffectId = { it.quickFallEffectId },
+                    previewPrimitive = VibrationEffect.Composition.PRIMITIVE_QUICK_FALL,
+                    previewScale = 1.0f,
+                    entriesRes = R.array.haptics_quick_fall_effect_entries,
+                    valuesRes = R.array.haptics_quick_fall_effect_values,
+                    illustrationRes = R.drawable.haptics_illus_quick_fall,
                 ),
-                StrengthBinding(
-                    "haptics_slow_rise_strength",
-                    VibratorTunerWrapper.SECURE_KEY_SLOW_RISE_STRENGTH,
-                    VibrationEffect.Composition.PRIMITIVE_SLOW_RISE,
-                    1.0f,
+                CategorySpec(
+                    tabLabelRes = R.string.haptics_tab_slow_rise,
+                    titleRes = R.string.haptics_slow_rise_effect_title,
+                    descRes = R.string.haptics_desc_slow_rise,
+                    strengthKey = VibratorTunerWrapper.SECURE_KEY_SLOW_RISE_STRENGTH,
+                    readStrength = { it.slowRiseMaxStrength },
+                    effectKey = VibratorTunerWrapper.SECURE_KEY_SLOW_RISE_EFFECT,
+                    defaultEffectId = 57,
+                    readEffectId = { it.slowRiseEffectId },
+                    previewPrimitive = VibrationEffect.Composition.PRIMITIVE_SLOW_RISE,
+                    previewScale = 1.0f,
+                    entriesRes = R.array.haptics_slow_rise_effect_entries,
+                    valuesRes = R.array.haptics_slow_rise_effect_values,
+                    illustrationRes = R.drawable.haptics_illus_slow_rise,
                 ),
-                StrengthBinding(
-                    "haptics_spin_strength",
-                    VibratorTunerWrapper.SECURE_KEY_SPIN_STRENGTH,
-                    VibrationEffect.Composition.PRIMITIVE_SPIN,
-                    1.0f,
+                CategorySpec(
+                    tabLabelRes = R.string.haptics_tab_spin,
+                    titleRes = R.string.haptics_spin_effect_title,
+                    descRes = R.string.haptics_desc_spin,
+                    strengthKey = VibratorTunerWrapper.SECURE_KEY_SPIN_STRENGTH,
+                    readStrength = { it.spinMaxStrength },
+                    effectKey = VibratorTunerWrapper.SECURE_KEY_SPIN_EFFECT,
+                    defaultEffectId = 170,
+                    readEffectId = { it.spinEffectId },
+                    previewPrimitive = VibrationEffect.Composition.PRIMITIVE_SPIN,
+                    previewScale = 1.0f,
+                    entriesRes = R.array.haptics_spin_effect_entries,
+                    valuesRes = R.array.haptics_spin_effect_values,
+                    illustrationRes = R.drawable.haptics_illus_spin,
                 ),
-            )
-
-        private val EFFECT_BINDINGS =
-            listOf(
-                EffectBinding(
-                    "haptics_click_effect",
-                    VibratorTunerWrapper.SECURE_KEY_CLICK_EFFECT,
-                    88,
-                    VibrationEffect.Composition.PRIMITIVE_CLICK,
-                    1.0f,
-                    R.array.haptics_click_effect_entries,
-                    R.array.haptics_click_effect_values,
-                    R.drawable.haptics_illus_click,
-                    R.string.haptics_desc_click,
-                ),
-                EffectBinding(
-                    "haptics_tick_effect",
-                    VibratorTunerWrapper.SECURE_KEY_TICK_EFFECT,
-                    86,
-                    VibrationEffect.Composition.PRIMITIVE_TICK,
-                    1.0f,
-                    R.array.haptics_tick_effect_entries,
-                    R.array.haptics_tick_effect_values,
-                    R.drawable.haptics_illus_tick,
-                    R.string.haptics_desc_tick,
-                ),
-                EffectBinding(
-                    "haptics_heavy_effect",
-                    VibratorTunerWrapper.SECURE_KEY_HEAVY_EFFECT,
-                    163,
-                    VibrationEffect.Composition.PRIMITIVE_THUD,
-                    1.0f,
-                    R.array.haptics_heavy_effect_entries,
-                    R.array.haptics_heavy_effect_values,
-                    R.drawable.haptics_illus_heavy,
-                    R.string.haptics_desc_heavy,
-                ),
-                EffectBinding(
-                    "haptics_slider_effect",
-                    VibratorTunerWrapper.SECURE_KEY_SLIDER_EFFECT,
-                    92,
-                    VibrationEffect.Composition.PRIMITIVE_LOW_TICK,
-                    0.15f,
-                    R.array.haptics_slider_effect_entries,
-                    R.array.haptics_slider_effect_values,
-                    R.drawable.haptics_illus_slider,
-                    R.string.haptics_desc_slider,
-                ),
-                EffectBinding(
-                    "haptics_quick_rise_effect",
-                    VibratorTunerWrapper.SECURE_KEY_QUICK_RISE_EFFECT,
-                    162,
-                    VibrationEffect.Composition.PRIMITIVE_QUICK_RISE,
-                    1.0f,
-                    R.array.haptics_quick_rise_effect_entries,
-                    R.array.haptics_quick_rise_effect_values,
-                    R.drawable.haptics_illus_quick_rise,
-                    R.string.haptics_desc_quick_rise,
-                ),
-                EffectBinding(
-                    "haptics_quick_fall_effect",
-                    VibratorTunerWrapper.SECURE_KEY_QUICK_FALL_EFFECT,
-                    188,
-                    VibrationEffect.Composition.PRIMITIVE_QUICK_FALL,
-                    1.0f,
-                    R.array.haptics_quick_fall_effect_entries,
-                    R.array.haptics_quick_fall_effect_values,
-                    R.drawable.haptics_illus_quick_fall,
-                    R.string.haptics_desc_quick_fall,
-                ),
-                EffectBinding(
-                    "haptics_slow_rise_effect",
-                    VibratorTunerWrapper.SECURE_KEY_SLOW_RISE_EFFECT,
-                    57,
-                    VibrationEffect.Composition.PRIMITIVE_SLOW_RISE,
-                    1.0f,
-                    R.array.haptics_slow_rise_effect_entries,
-                    R.array.haptics_slow_rise_effect_values,
-                    R.drawable.haptics_illus_slow_rise,
-                    R.string.haptics_desc_slow_rise,
-                ),
-                EffectBinding(
-                    "haptics_spin_effect",
-                    VibratorTunerWrapper.SECURE_KEY_SPIN_EFFECT,
-                    170,
-                    VibrationEffect.Composition.PRIMITIVE_SPIN,
-                    1.0f,
-                    R.array.haptics_spin_effect_entries,
-                    R.array.haptics_spin_effect_values,
-                    R.drawable.haptics_illus_spin,
-                    R.string.haptics_desc_spin,
+                CategorySpec(
+                    tabLabelRes = R.string.haptics_tab_timed,
+                    titleRes = R.string.haptics_timed_strength_title,
+                    descRes = R.string.haptics_desc_timed,
+                    strengthKey = VibratorTunerWrapper.SECURE_KEY_TIMED_STRENGTH,
+                    readStrength = { it.timedMaxStrength },
+                    previewOneShotMs = 90L,
                 ),
             )
 
@@ -1137,6 +1233,11 @@ class HapticsSettingsFragment :
         private val HARDWARE_ATTRS =
             VibrationAttributes.Builder()
                 .setUsage(VibrationAttributes.USAGE_HARDWARE_FEEDBACK)
+                .build()
+
+        private val NOTIFICATION_ATTRS =
+            VibrationAttributes.Builder()
+                .setUsage(VibrationAttributes.USAGE_NOTIFICATION)
                 .build()
     }
 }

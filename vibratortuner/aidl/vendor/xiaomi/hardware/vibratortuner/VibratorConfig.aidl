@@ -19,9 +19,14 @@ parcelable VibratorConfig {
     const int PROFILE_CUSTOM = 5;
 
     const int STRENGTH_OFF = 0;
+    const int STRENGTH_MIN = 10;
     const int STRENGTH_LIGHT = 30;
     const int STRENGTH_MEDIUM = 50;
     const int STRENGTH_STRONG = 100;
+
+    const int CURVE_CAP = 0;
+    const int CURVE_DYNAMIC = 1;
+    const int CURVE_LINEAR = 2;
 
     int profile = PROFILE_STOCK;
     boolean stockSliderSafety = true;
@@ -50,4 +55,10 @@ parcelable VibratorConfig {
 
     int spinEffectId = 170;
     int spinMaxStrength = STRENGTH_MEDIUM;
+
+    int timedMaxStrength = STRENGTH_MEDIUM;
+    boolean shapeShortPulses = true;
+
+    int gainCurve = CURVE_CAP;
+    int minGainFloor = STRENGTH_LIGHT;
 }

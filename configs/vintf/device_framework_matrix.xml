@@ -165,7 +165,7 @@
     </hal>
     <hal format="aidl" optional="true">
         <name>vendor.xiaomi.hardware.vibratortuner</name>
-        <version>1</version>
+        <version>1-2</version>
         <interface>
             <name>IVibratorTuner</name>
             <instance>default</instance>

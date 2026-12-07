@@ -46,6 +46,10 @@ object VibratorTunerWrapper {
     const val SECURE_KEY_SLOW_RISE_STRENGTH = "haptics_tuner_slow_rise_strength"
     const val SECURE_KEY_SPIN_EFFECT = "haptics_tuner_spin_effect"
     const val SECURE_KEY_SPIN_STRENGTH = "haptics_tuner_spin_strength"
+    const val SECURE_KEY_TIMED_STRENGTH = "haptics_tuner_timed_strength"
+    const val SECURE_KEY_SHAPE_SHORT_PULSES = "haptics_tuner_shape_short_pulses"
+    const val SECURE_KEY_GAIN_CURVE = "haptics_tuner_gain_curve"
+    const val SECURE_KEY_MIN_GAIN_FLOOR = "haptics_tuner_min_gain_floor"
     const val SECURE_KEY_ACTIVE_SAVED_PROFILE = "haptics_tuner_active_saved_profile"
     const val SECURE_KEY_SAVED_PROFILES = "haptics_tuner_saved_profiles_json"
     private const val SECURE_KEY_PCT_MIGRATED = "haptics_tuner_pct_migrated"
@@ -76,6 +80,10 @@ object VibratorTunerWrapper {
         val slowRiseMaxStrength: Int,
         val spinEffectId: Int,
         val spinMaxStrength: Int,
+        val timedMaxStrength: Int = VibratorConfig.STRENGTH_MEDIUM,
+        val shapeShortPulses: Boolean = true,
+        val gainCurve: Int = VibratorConfig.CURVE_CAP,
+        val minGainFloor: Int = VibratorConfig.STRENGTH_LIGHT,
     ) {
         fun toJson(): JSONObject =
             JSONObject().apply {
@@ -90,6 +98,10 @@ object VibratorTunerWrapper {
                 put("quickFall", pairJson(quickFallEffectId, quickFallMaxStrength))
                 put("slowRise", pairJson(slowRiseEffectId, slowRiseMaxStrength))
                 put("spin", pairJson(spinEffectId, spinMaxStrength))
+                put("timedStrength", normalizeGainPct(timedMaxStrength))
+                put("shapeShortPulses", shapeShortPulses)
+                put("gainCurve", sanitizeGainCurve(gainCurve))
+                put("minGainFloor", normalizeFloorPct(minGainFloor))
             }
 
         private fun pairJson(effectId: Int, strengthPct: Int): JSONObject =
@@ -109,6 +121,7 @@ object VibratorTunerWrapper {
             SECURE_KEY_QUICK_FALL_STRENGTH,
             SECURE_KEY_SLOW_RISE_STRENGTH,
             SECURE_KEY_SPIN_STRENGTH,
+            SECURE_KEY_TIMED_STRENGTH,
         )
 
     val ALL_SECURE_KEYS =
@@ -132,6 +145,10 @@ object VibratorTunerWrapper {
             SECURE_KEY_SLOW_RISE_STRENGTH,
             SECURE_KEY_SPIN_EFFECT,
             SECURE_KEY_SPIN_STRENGTH,
+            SECURE_KEY_TIMED_STRENGTH,
+            SECURE_KEY_SHAPE_SHORT_PULSES,
+            SECURE_KEY_GAIN_CURVE,
+            SECURE_KEY_MIN_GAIN_FLOOR,
             SECURE_KEY_ACTIVE_SAVED_PROFILE,
             SECURE_KEY_SAVED_PROFILES,
         )
@@ -256,6 +273,23 @@ object VibratorTunerWrapper {
             spinMaxStrength = Settings.Secure.getIntForUser(
                 cr, SECURE_KEY_SPIN_STRENGTH, VibratorConfig.STRENGTH_MEDIUM, userId
             )
+            timedMaxStrength = Settings.Secure.getIntForUser(
+                cr, SECURE_KEY_TIMED_STRENGTH, VibratorConfig.STRENGTH_MEDIUM, userId
+            )
+            shapeShortPulses =
+                Settings.Secure.getIntForUser(cr, SECURE_KEY_SHAPE_SHORT_PULSES, 1, userId) != 0
+            gainCurve =
+                sanitizeGainCurve(
+                    Settings.Secure.getIntForUser(
+                        cr, SECURE_KEY_GAIN_CURVE, VibratorConfig.CURVE_CAP, userId
+                    )
+                )
+            minGainFloor =
+                normalizeFloorPct(
+                    Settings.Secure.getIntForUser(
+                        cr, SECURE_KEY_MIN_GAIN_FLOOR, VibratorConfig.STRENGTH_LIGHT, userId
+                    )
+                )
         }
     }
 
@@ -279,7 +313,170 @@ object VibratorTunerWrapper {
 
     fun normalizeGainPct(pct: Int): Int =
         if (pct <= VibratorConfig.STRENGTH_OFF) VibratorConfig.STRENGTH_OFF
-        else pct.coerceIn(VibratorConfig.STRENGTH_LIGHT, VibratorConfig.STRENGTH_STRONG)
+        else pct.coerceIn(VibratorConfig.STRENGTH_MIN, VibratorConfig.STRENGTH_STRONG)
+
+    fun normalizeFloorPct(pct: Int): Int = pct.coerceIn(VibratorConfig.STRENGTH_MIN, 45)
+
+    fun sanitizeGainCurve(curve: Int): Int =
+        when (curve) {
+            VibratorConfig.CURVE_DYNAMIC, VibratorConfig.CURVE_LINEAR -> curve
+            else -> VibratorConfig.CURVE_CAP
+        }
+
+    fun presetConfigForProfile(presetProfileId: Int): VibratorConfig =
+        VibratorConfig().apply {
+            val balanced = VibratorConfig().apply {
+                profile = VibratorConfig.PROFILE_BALANCED
+                scaleBias = 0
+                clickEffectId = 88
+                clickMaxStrength = VibratorConfig.STRENGTH_MEDIUM
+                tickEffectId = 86
+                tickMaxStrength = VibratorConfig.STRENGTH_MEDIUM
+                heavyEffectId = 163
+                heavyMaxStrength = VibratorConfig.STRENGTH_STRONG
+                sliderEffectId = 181
+                sliderStrength = VibratorConfig.STRENGTH_STRONG
+                quickRiseEffectId = 162
+                quickRiseMaxStrength = VibratorConfig.STRENGTH_STRONG
+                quickFallEffectId = 188
+                quickFallMaxStrength = VibratorConfig.STRENGTH_MEDIUM
+                slowRiseEffectId = 57
+                slowRiseMaxStrength = VibratorConfig.STRENGTH_MEDIUM
+                spinEffectId = 170
+                spinMaxStrength = VibratorConfig.STRENGTH_MEDIUM
+                timedMaxStrength = VibratorConfig.STRENGTH_MEDIUM
+                shapeShortPulses = true
+            }
+            when (presetProfileId) {
+                VibratorConfig.PROFILE_CRISP_TIGHT -> {
+                    profile = VibratorConfig.PROFILE_CUSTOM
+                    scaleBias = balanced.scaleBias
+                    clickEffectId = 6
+                    clickMaxStrength = VibratorConfig.STRENGTH_STRONG
+                    tickEffectId = 86
+                    tickMaxStrength = VibratorConfig.STRENGTH_LIGHT
+                    heavyEffectId = 88
+                    heavyMaxStrength = VibratorConfig.STRENGTH_STRONG
+                    sliderEffectId = 181
+                    sliderStrength = VibratorConfig.STRENGTH_STRONG
+                    quickRiseEffectId = 188
+                    quickRiseMaxStrength = balanced.quickRiseMaxStrength
+                    quickFallEffectId = balanced.quickFallEffectId
+                    quickFallMaxStrength = balanced.quickFallMaxStrength
+                    slowRiseEffectId = balanced.slowRiseEffectId
+                    slowRiseMaxStrength = balanced.slowRiseMaxStrength
+                    spinEffectId = balanced.spinEffectId
+                    spinMaxStrength = balanced.spinMaxStrength
+                    timedMaxStrength = 40
+                    shapeShortPulses = true
+                }
+                VibratorConfig.PROFILE_THIN_LIGHT -> {
+                    profile = VibratorConfig.PROFILE_CUSTOM
+                    scaleBias = balanced.scaleBias
+                    clickEffectId = 92
+                    clickMaxStrength = VibratorConfig.STRENGTH_MEDIUM
+                    tickEffectId = 92
+                    tickMaxStrength = VibratorConfig.STRENGTH_LIGHT
+                    heavyEffectId = 188
+                    heavyMaxStrength = VibratorConfig.STRENGTH_MEDIUM
+                    sliderEffectId = 181
+                    sliderStrength = VibratorConfig.STRENGTH_STRONG
+                    quickRiseEffectId = 188
+                    quickRiseMaxStrength = VibratorConfig.STRENGTH_LIGHT
+                    quickFallEffectId = balanced.quickFallEffectId
+                    quickFallMaxStrength = balanced.quickFallMaxStrength
+                    slowRiseEffectId = balanced.slowRiseEffectId
+                    slowRiseMaxStrength = balanced.slowRiseMaxStrength
+                    spinEffectId = balanced.spinEffectId
+                    spinMaxStrength = balanced.spinMaxStrength
+                    timedMaxStrength = VibratorConfig.STRENGTH_LIGHT
+                    shapeShortPulses = true
+                }
+                VibratorConfig.PROFILE_STOCK -> {
+                    profile = VibratorConfig.PROFILE_CUSTOM
+                    scaleBias = 0
+                    clickEffectId = 0
+                    clickMaxStrength = VibratorConfig.STRENGTH_STRONG
+                    tickEffectId = 7
+                    tickMaxStrength = VibratorConfig.STRENGTH_STRONG
+                    heavyEffectId = 5
+                    heavyMaxStrength = VibratorConfig.STRENGTH_STRONG
+                    sliderEffectId = 181
+                    sliderStrength = VibratorConfig.STRENGTH_STRONG
+                    quickRiseEffectId = 4
+                    quickRiseMaxStrength = VibratorConfig.STRENGTH_STRONG
+                    quickFallEffectId = 6
+                    quickFallMaxStrength = VibratorConfig.STRENGTH_STRONG
+                    slowRiseEffectId = 5
+                    slowRiseMaxStrength = VibratorConfig.STRENGTH_STRONG
+                    spinEffectId = 3
+                    spinMaxStrength = VibratorConfig.STRENGTH_STRONG
+                    timedMaxStrength = VibratorConfig.STRENGTH_STRONG
+                    shapeShortPulses = false
+                    gainCurve = VibratorConfig.CURVE_LINEAR
+                }
+                else -> {
+                    profile = VibratorConfig.PROFILE_CUSTOM
+                    scaleBias = balanced.scaleBias
+                    clickEffectId = balanced.clickEffectId
+                    clickMaxStrength = balanced.clickMaxStrength
+                    tickEffectId = balanced.tickEffectId
+                    tickMaxStrength = balanced.tickMaxStrength
+                    heavyEffectId = balanced.heavyEffectId
+                    heavyMaxStrength = balanced.heavyMaxStrength
+                    sliderEffectId = balanced.sliderEffectId
+                    sliderStrength = balanced.sliderStrength
+                    quickRiseEffectId = balanced.quickRiseEffectId
+                    quickRiseMaxStrength = balanced.quickRiseMaxStrength
+                    quickFallEffectId = balanced.quickFallEffectId
+                    quickFallMaxStrength = balanced.quickFallMaxStrength
+                    slowRiseEffectId = balanced.slowRiseEffectId
+                    slowRiseMaxStrength = balanced.slowRiseMaxStrength
+                    spinEffectId = balanced.spinEffectId
+                    spinMaxStrength = balanced.spinMaxStrength
+                    timedMaxStrength = balanced.timedMaxStrength
+                    shapeShortPulses = balanced.shapeShortPulses
+                }
+            }
+        }
+
+    fun applyPresetToCustom(
+        cr: ContentResolver,
+        presetProfileId: Int,
+        userId: Int = UserHandle.USER_CURRENT,
+    ) {
+        val p = presetConfigForProfile(presetProfileId)
+        val pairs =
+            buildList {
+                add(SECURE_KEY_PROFILE to VibratorConfig.PROFILE_CUSTOM)
+                add(SECURE_KEY_SCALE_BIAS to p.scaleBias)
+                add(SECURE_KEY_CLICK_EFFECT to p.clickEffectId)
+                add(SECURE_KEY_CLICK_STRENGTH to p.clickMaxStrength)
+                add(SECURE_KEY_TICK_EFFECT to p.tickEffectId)
+                add(SECURE_KEY_TICK_STRENGTH to p.tickMaxStrength)
+                add(SECURE_KEY_HEAVY_EFFECT to p.heavyEffectId)
+                add(SECURE_KEY_HEAVY_STRENGTH to p.heavyMaxStrength)
+                add(SECURE_KEY_SLIDER_EFFECT to p.sliderEffectId)
+                add(SECURE_KEY_SLIDER_STRENGTH to p.sliderStrength)
+                add(SECURE_KEY_QUICK_RISE_EFFECT to p.quickRiseEffectId)
+                add(SECURE_KEY_QUICK_RISE_STRENGTH to p.quickRiseMaxStrength)
+                add(SECURE_KEY_QUICK_FALL_EFFECT to p.quickFallEffectId)
+                add(SECURE_KEY_QUICK_FALL_STRENGTH to p.quickFallMaxStrength)
+                add(SECURE_KEY_SLOW_RISE_EFFECT to p.slowRiseEffectId)
+                add(SECURE_KEY_SLOW_RISE_STRENGTH to p.slowRiseMaxStrength)
+                add(SECURE_KEY_SPIN_EFFECT to p.spinEffectId)
+                add(SECURE_KEY_SPIN_STRENGTH to p.spinMaxStrength)
+                add(SECURE_KEY_TIMED_STRENGTH to p.timedMaxStrength)
+                add(SECURE_KEY_SHAPE_SHORT_PULSES to if (p.shapeShortPulses) 1 else 0)
+                if (presetProfileId == VibratorConfig.PROFILE_STOCK) {
+                    add(SECURE_KEY_GAIN_CURVE to VibratorConfig.CURVE_LINEAR)
+                }
+            }
+        for ((key, value) in pairs) {
+            Settings.Secure.putIntForUser(cr, key, value, userId)
+        }
+        setActiveSavedProfileName(cr, "", userId)
+    }
 
     fun savedProfileFromConfig(name: String, cfg: VibratorConfig): SavedCustomProfile =
         SavedCustomProfile(
@@ -301,6 +498,10 @@ object VibratorTunerWrapper {
             slowRiseMaxStrength = normalizeGainPct(cfg.slowRiseMaxStrength),
             spinEffectId = sanitizeEffectId(cfg.spinEffectId, 170),
             spinMaxStrength = normalizeGainPct(cfg.spinMaxStrength),
+            timedMaxStrength = normalizeGainPct(cfg.timedMaxStrength),
+            shapeShortPulses = cfg.shapeShortPulses,
+            gainCurve = sanitizeGainCurve(cfg.gainCurve),
+            minGainFloor = normalizeFloorPct(cfg.minGainFloor),
         )
 
     fun getSavedProfiles(cr: ContentResolver, userId: Int = UserHandle.USER_CURRENT): List<SavedCustomProfile> {
@@ -372,6 +573,10 @@ object VibratorTunerWrapper {
                 SECURE_KEY_SLOW_RISE_STRENGTH to normalizeGainPct(profile.slowRiseMaxStrength),
                 SECURE_KEY_SPIN_EFFECT to sanitizeEffectId(profile.spinEffectId, 170),
                 SECURE_KEY_SPIN_STRENGTH to normalizeGainPct(profile.spinMaxStrength),
+                SECURE_KEY_TIMED_STRENGTH to normalizeGainPct(profile.timedMaxStrength),
+                SECURE_KEY_SHAPE_SHORT_PULSES to if (profile.shapeShortPulses) 1 else 0,
+                SECURE_KEY_GAIN_CURVE to sanitizeGainCurve(profile.gainCurve),
+                SECURE_KEY_MIN_GAIN_FLOOR to normalizeFloorPct(profile.minGainFloor),
             )
         for ((key, value) in pairs) {
             Settings.Secure.putIntForUser(cr, key, value, userId)
@@ -430,6 +635,12 @@ object VibratorTunerWrapper {
             slowRiseMaxStrength = slowPct,
             spinEffectId = spinId,
             spinMaxStrength = spinPct,
+            timedMaxStrength =
+                normalizeGainPct(obj.optInt("timedStrength", VibratorConfig.STRENGTH_MEDIUM)),
+            shapeShortPulses = obj.optBoolean("shapeShortPulses", true),
+            gainCurve = sanitizeGainCurve(obj.optInt("gainCurve", VibratorConfig.CURVE_CAP)),
+            minGainFloor =
+                normalizeFloorPct(obj.optInt("minGainFloor", VibratorConfig.STRENGTH_LIGHT)),
         )
     }
 
@@ -459,6 +670,10 @@ object VibratorTunerWrapper {
                 SECURE_KEY_SLOW_RISE_STRENGTH to d.slowRiseMaxStrength,
                 SECURE_KEY_SPIN_EFFECT to d.spinEffectId,
                 SECURE_KEY_SPIN_STRENGTH to d.spinMaxStrength,
+                SECURE_KEY_TIMED_STRENGTH to d.timedMaxStrength,
+                SECURE_KEY_SHAPE_SHORT_PULSES to if (d.shapeShortPulses) 1 else 0,
+                SECURE_KEY_GAIN_CURVE to d.gainCurve,
+                SECURE_KEY_MIN_GAIN_FLOOR to d.minGainFloor,
             )
         for ((key, value) in pairs) {
             Settings.Secure.putIntForUser(cr, key, value, userId)
