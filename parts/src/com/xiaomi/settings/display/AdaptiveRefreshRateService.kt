@@ -66,6 +66,8 @@ class AdaptiveRefreshRateService : Service() {
     private var lockedTargetHz = 0f
 
     // Idle & video detection counters
+    private var idleTicks = 0
+    private var idleWakeArmedAtMs = 0L
     private var consecutiveClassCount = 0
     private var consecutiveOutCount = 0
     private var prevClass = RateClass.NONE
@@ -74,6 +76,7 @@ class AdaptiveRefreshRateService : Service() {
     private var nonTouchWakeUntilMs = 0L
 
     private var crtcNodes: List<File> = emptyList()
+    private var frameWatcher: FrameEventWatcher? = null
     private var inputMonitor: InputMonitor? = null
     private var inputReceiver: InputEventReceiver? = null
     private var pollRunning = false
@@ -171,9 +174,13 @@ class AdaptiveRefreshRateService : Service() {
                 ?: maxOf(panelMinHz, DEFAULT_IDLE_FLOOR_HZ)
         panelMaxHz = getMaxModeRefreshRate(this)
         crtcNodes = discoverCrtcNodes()
+        val retireNodes = crtcNodes.map { File(it.parentFile, RETIRE_FRAME_EVENT_NODE) }.filter { canReadLine(it) }
+        if (retireNodes.isNotEmpty()) {
+            frameWatcher = FrameEventWatcher(retireNodes) { handler.post { onIdleFrame() } }
+        }
         Log.i(
             TAG,
-            "Started ARR Pro service: panel=${panelMinHz}..${panelMaxHz}Hz, idleFloor=${idleFloorHz}Hz, crtcNodes=${crtcNodes.size}",
+            "Started ARR Pro service: panel=${panelMinHz}..${panelMaxHz}Hz, idleFloor=${idleFloorHz}Hz, crtcNodes=${crtcNodes.size}, frameEvents=${retireNodes.size}",
         )
 
         initializeDefaultStateIfNeeded()
@@ -484,6 +491,7 @@ class AdaptiveRefreshRateService : Service() {
     }
 
     private fun resetCounters() {
+        idleTicks = 0
         consecutiveClassCount = 0
         consecutiveOutCount = 0
         prevClass = RateClass.NONE
@@ -542,6 +550,9 @@ class AdaptiveRefreshRateService : Service() {
             return
         }
 
+        // While stepped down for static idle, the frame watcher wakes on the first new frame
+        if (lockedMode == LockMode.IDLE) return
+
         val fps = readMaxCrtcFps() ?: return
 
         // Video playback rate control outside the 4s touch cooldown:
@@ -564,6 +575,7 @@ class AdaptiveRefreshRateService : Service() {
                 }
 
             if (rateClass != RateClass.NONE) {
+                idleTicks = 0
                 val jumpedAboveCap =
                     lockedMode == LockMode.VIDEO &&
                         ((lockedTargetHz < 35f && fps >= 33.0f) || fps >= 63.0f)
@@ -619,7 +631,36 @@ class AdaptiveRefreshRateService : Service() {
             resetCounters()
             return
         }
+
+        // Static idle step-down to the 10 Hz floor (1 Hz stays reserved for DOZE)
+        if (lockedMode == LockMode.NONE && frameWatcher != null && userPeakHz > idleFloorHz + 0.5f) {
+            if (fps < IDLE_ENTER_FPS && !isMediaAudioActive()) {
+                idleTicks++
+                if (idleTicks >= IDLE_ENTER_TICKS) {
+                    idleTicks = 0
+                    lockPeakRate(LockMode.IDLE, idleFloorHz)
+                }
+            } else {
+                idleTicks = 0
+            }
+        }
     }
+
+    // A frame retired while stepped down for static idle: something redraws without touch
+    // (notification, volume panel, animation). Lift the cap at once so the rest runs at full rate.
+    private fun onIdleFrame() {
+        if (lockedMode != LockMode.IDLE) return
+        val now = SystemClock.elapsedRealtime()
+        // Ignore the frames of the step-down itself
+        if (now < idleWakeArmedAtMs) return
+        if (DEBUG) Log.d(TAG, "Waking from ${lockedTargetHz}Hz idle on a new frame")
+        nonTouchWakeUntilMs = now + IDLE_TOUCH_COOLDOWN_MS
+        unlockCapIfActive()
+        resetCounters()
+    }
+
+    private fun isMediaAudioActive(): Boolean =
+        getSystemService(AudioManager::class.java)?.isMusicActive == true
 
     private fun isCallOrRingtoneActive(): Boolean {
         if (callActive) return true
@@ -645,6 +686,12 @@ class AdaptiveRefreshRateService : Service() {
         if (DEBUG) Log.d(TAG, "Locking mode=$mode peak=${targetHz}Hz")
         lockedMode = mode
         lockedTargetHz = targetHz
+        if (mode == LockMode.IDLE) {
+            idleWakeArmedAtMs = SystemClock.elapsedRealtime() + IDLE_WAKE_SETTLE_MS
+            frameWatcher?.start()
+        } else {
+            frameWatcher?.stop()
+        }
         syncMatchContentFrameRate()
         val floorHz = if (mode == LockMode.DOZE) panelMinHz else idleFloorHz
         applyMinRefreshRate(minOf(floorHz, targetHz))
@@ -657,6 +704,7 @@ class AdaptiveRefreshRateService : Service() {
         if (DEBUG) Log.d(TAG, "Unlocking mode=$lockedMode peak back to ${userPeakHz}Hz")
         lockedMode = LockMode.NONE
         lockedTargetHz = 0f
+        frameWatcher?.stop()
         if (!extremeMode) {
             applyPeakRefreshRate(userPeakHz)
             if (proEnabled) {
@@ -671,6 +719,7 @@ class AdaptiveRefreshRateService : Service() {
         !proEnabled ||
             extremeMode ||
             videoMatchEnabled ||
+            lockedMode == LockMode.IDLE ||
             lockedMode == LockMode.DOZE
 
     private fun syncMatchContentFrameRate(allowContentSwitching: Boolean = shouldAllowContentSwitching()) {
@@ -764,6 +813,7 @@ class AdaptiveRefreshRateService : Service() {
     private enum class LockMode {
         NONE,
         DOZE,
+        IDLE,
         VIDEO,
     }
 
@@ -804,9 +854,13 @@ class AdaptiveRefreshRateService : Service() {
         private const val IDLE_TOUCH_COOLDOWN_MS = 1000L
         private const val VIDEO_TOUCH_COOLDOWN_MS = 4000L
         private const val DEFAULT_IDLE_FLOOR_HZ = 10.0f
+        private const val IDLE_ENTER_FPS = 1.5f
+        private const val IDLE_ENTER_TICKS = 1
+        private const val IDLE_WAKE_SETTLE_MS = 200L
         private const val VIDEO_EXIT_CONFIRM_TICKS = 4
         private const val MAX_CRTC_INDEX = 3
         private const val DRM_CLASS_DIR = "/sys/class/drm"
+        private const val RETIRE_FRAME_EVENT_NODE = "retire_frame_event"
         private const val QCOM_MDP_DRM_DIR = "/sys/devices/platform/soc/9800000.qcom,mdss_mdp/drm/card0"
         private val FPS_REGEX = Regex("([0-9]+(?:\\.[0-9]+)?)")
 
