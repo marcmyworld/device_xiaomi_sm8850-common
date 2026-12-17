@@ -35,9 +35,9 @@ import java.io.File
 import kotlin.math.abs
 
 /**
- * Enables 10–120 Hz LTPO Adaptive Refresh Rate on Android 16 ARR displays:
- * - Unlocks MIN_REFRESH_RATE down to 10 Hz and switches panel dimming from DC to PWM
- * - Locks 1 Hz during Always-On Display (DOZE) and steps static screens down cleanly to 10 Hz
+ * Enables 5–120 Hz LTPO Adaptive Refresh Rate on Android 16 ARR displays:
+ * - Unlocks MIN_REFRESH_RATE down to 5 Hz and switches panel dimming from DC to PWM
+ * - Locks 1 Hz during Always-On Display (DOZE) and steps static screens down cleanly to 5 Hz
  *   without double-cycling, while waking immediately on touch, call/ringtone, or UI redraws
  * - Optionally matches 24/30/60 Hz during steady video playback with touch cooldown protection
  */
@@ -632,7 +632,7 @@ class AdaptiveRefreshRateService : Service() {
             return
         }
 
-        // Static idle step-down to the 10 Hz floor (1 Hz stays reserved for DOZE)
+        // Static idle step-down to the 5 Hz floor (1 Hz stays reserved for DOZE)
         if (lockedMode == LockMode.NONE && frameWatcher != null && userPeakHz > idleFloorHz + 0.5f) {
             if (fps < IDLE_ENTER_FPS && !isMediaAudioActive()) {
                 idleTicks++
@@ -853,7 +853,7 @@ class AdaptiveRefreshRateService : Service() {
         private const val SCREEN_ON_DIMMING_DELAY_MS = 350L
         private const val IDLE_TOUCH_COOLDOWN_MS = 1000L
         private const val VIDEO_TOUCH_COOLDOWN_MS = 4000L
-        private const val DEFAULT_IDLE_FLOOR_HZ = 10.0f
+        private const val DEFAULT_IDLE_FLOOR_HZ = 5.0f
         private const val IDLE_ENTER_FPS = 1.5f
         private const val IDLE_ENTER_TICKS = 1
         private const val IDLE_WAKE_SETTLE_MS = 200L
