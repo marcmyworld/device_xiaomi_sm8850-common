@@ -111,6 +111,18 @@ class AdaptiveRefreshRateService : Service() {
             }
         }
 
+    private val brightnessListener =
+        object : DisplayManager.DisplayListener {
+            override fun onDisplayAdded(displayId: Int) = Unit
+
+            override fun onDisplayRemoved(displayId: Int) = Unit
+
+            override fun onDisplayChanged(displayId: Int) {
+                if (displayId != Display.DEFAULT_DISPLAY) return
+                onDisplayBrightnessChanged()
+            }
+        }
+
     private val screenReceiver =
         object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
@@ -206,7 +218,9 @@ class AdaptiveRefreshRateService : Service() {
         unlockCapIfActive()
         syncMatchContentFrameRate(allowContentSwitching = true)
         runCatching { contentResolver.unregisterContentObserver(settingsObserver) }
-        runCatching { getSystemService(DisplayManager::class.java)?.unregisterDisplayListener(displayListener) }
+        val dm = getSystemService(DisplayManager::class.java)
+        runCatching { dm?.unregisterDisplayListener(displayListener) }
+        runCatching { dm?.unregisterDisplayListener(brightnessListener) }
         runCatching {
             telephonyCallback?.let { cb ->
                 getSystemService(TelephonyManager::class.java)?.unregisterTelephonyCallback(cb)
@@ -259,8 +273,10 @@ class AdaptiveRefreshRateService : Service() {
             }
         registerReceiver(screenReceiver, filter)
 
-        getSystemService(DisplayManager::class.java)
-            ?.registerDisplayListener(displayListener, handler)
+        val displayManager = getSystemService(DisplayManager::class.java)
+        displayManager?.registerDisplayListener(displayListener, handler)
+        displayManager?.registerDisplayListener(
+            brightnessListener, handler, DisplayManager.EVENT_TYPE_DISPLAY_BRIGHTNESS)
 
         val callback =
             object : TelephonyCallback(), TelephonyCallback.CallStateListener {
@@ -653,7 +669,20 @@ class AdaptiveRefreshRateService : Service() {
         val now = SystemClock.elapsedRealtime()
         // Ignore the frames of the step-down itself
         if (now < idleWakeArmedAtMs) return
-        if (DEBUG) Log.d(TAG, "Waking from ${lockedTargetHz}Hz idle on a new frame")
+        wakeFromIdle("a new frame", now)
+    }
+
+    private fun onDisplayBrightnessChanged() {
+        if (displayState != Display.STATE_ON || screenOffPending || !proEnabled || extremeMode) return
+        if (lockedMode == LockMode.IDLE) {
+            wakeFromIdle("brightness change")
+        } else if (lockedMode == LockMode.NONE) {
+            nonTouchWakeUntilMs = SystemClock.elapsedRealtime() + IDLE_TOUCH_COOLDOWN_MS
+        }
+    }
+
+    private fun wakeFromIdle(reason: String, now: Long = SystemClock.elapsedRealtime()) {
+        if (DEBUG) Log.d(TAG, "Waking from ${lockedTargetHz}Hz idle on $reason")
         nonTouchWakeUntilMs = now + IDLE_TOUCH_COOLDOWN_MS
         unlockCapIfActive()
         resetCounters()
