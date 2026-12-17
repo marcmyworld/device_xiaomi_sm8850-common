@@ -1551,6 +1551,7 @@ vendor/lib64/lib-rtpcommon.so
 vendor/lib64/lib-rtpcore.so
 vendor/lib64/lib-rtpsl.so
 vendor/lib64/libATFWD.so
+vendor/lib64/libCneAppJni.so
 vendor/lib64/libCsecClient.so
 vendor/lib64/libQtiRilLoadable.so
 vendor/lib64/libQtiSocket.so
