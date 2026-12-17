@@ -32,6 +32,7 @@ import android.view.InputEventReceiver
 import android.view.InputMonitor
 import android.view.MotionEvent
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 
 /**
@@ -67,7 +68,18 @@ class AdaptiveRefreshRateService : Service() {
 
     // Idle & video detection counters
     private var idleTicks = 0
+    private var idleLockedAtMs = 0L
     private var idleWakeArmedAtMs = 0L
+    private var lastIdleWakeAtMs = 0L
+    private var wasQuickIdleWake = false
+    private var consecutiveQuickBounces = 0
+    private var bounceBackoffUntilMs = 0L
+    private var touchActive = false
+    private var lastTouchUpMs = 0L
+    @Volatile private var lastFrameRetireMs = 0L
+    private var idleCheckPending = false
+    private val idleWakePending = AtomicBoolean(false)
+    private val idleCheckSchedulePending = AtomicBoolean(false)
     private var consecutiveClassCount = 0
     private var consecutiveOutCount = 0
     private var prevClass = RateClass.NONE
@@ -132,7 +144,7 @@ class AdaptiveRefreshRateService : Service() {
                         onDisplayStateTransition(Display.STATE_ON)
                     }
                     Intent.ACTION_USER_PRESENT -> {
-                        nonTouchWakeUntilMs = SystemClock.elapsedRealtime() + IDLE_TOUCH_COOLDOWN_MS
+                        nonTouchWakeUntilMs = SystemClock.elapsedRealtime() + SCREEN_ON_WAKE_HOLD_MS
                         if (lockedMode != LockMode.VIDEO) {
                             unlockCapIfActive()
                         }
@@ -159,6 +171,11 @@ class AdaptiveRefreshRateService : Service() {
         }
 
     private val sleepWatchRunnable = Runnable { onSleepWatchTick() }
+
+    private val idleCheckRunnable = Runnable {
+        idleCheckPending = false
+        stepQuietIdleEnter()
+    }
 
     private val pollRunnable =
         object : Runnable {
@@ -188,7 +205,7 @@ class AdaptiveRefreshRateService : Service() {
         crtcNodes = discoverCrtcNodes()
         val retireNodes = crtcNodes.map { File(it.parentFile, RETIRE_FRAME_EVENT_NODE) }.filter { canReadLine(it) }
         if (retireNodes.isNotEmpty()) {
-            frameWatcher = FrameEventWatcher(retireNodes) { handler.post { onIdleFrame() } }
+            frameWatcher = FrameEventWatcher(retireNodes) { onCrtcFrameRetired() }
         }
         Log.i(
             TAG,
@@ -214,6 +231,8 @@ class AdaptiveRefreshRateService : Service() {
     override fun onDestroy() {
         handler.removeCallbacks(dimmingReapplyRunnable)
         handler.removeCallbacks(sleepWatchRunnable)
+        handler.removeCallbacks(idleCheckRunnable)
+        idleCheckPending = false
         stopMonitorLoop()
         unlockCapIfActive()
         syncMatchContentFrameRate(allowContentSwitching = true)
@@ -350,7 +369,7 @@ class AdaptiveRefreshRateService : Service() {
         syncSleepWatch()
         when {
             newState == Display.STATE_ON -> {
-                nonTouchWakeUntilMs = SystemClock.elapsedRealtime() + IDLE_TOUCH_COOLDOWN_MS
+                nonTouchWakeUntilMs = SystemClock.elapsedRealtime() + SCREEN_ON_WAKE_HOLD_MS
                 appliedPwmDimming = null
                 if (lockedMode == LockMode.DOZE) {
                     unlockCapIfActive()
@@ -497,13 +516,61 @@ class AdaptiveRefreshRateService : Service() {
             handler.postDelayed(pollRunnable, POLL_INTERVAL_MS)
         }
         ensureTouchMonitor()
+        syncFrameWatcher()
+        scheduleIdleCheck(IDLE_QUIET_MS)
     }
 
     private fun stopMonitorLoop() {
         pollRunning = false
         handler.removeCallbacks(pollRunnable)
+        handler.removeCallbacks(idleCheckRunnable)
+        idleCheckPending = false
+        idleWakePending.set(false)
+        idleCheckSchedulePending.set(false)
+        touchActive = false
+        frameWatcher?.stop()
         releaseTouchMonitor()
         resetCounters()
+    }
+
+    private fun syncFrameWatcher() {
+        val watcher = frameWatcher ?: return
+        val shouldWatch =
+            pollRunning && (lockedMode == LockMode.NONE || lockedMode == LockMode.IDLE)
+        if (shouldWatch) {
+            watcher.start()
+        } else {
+            watcher.stop()
+        }
+    }
+
+    private fun scheduleIdleCheck(delayMs: Long) {
+        if (!pollRunning || frameWatcher == null || lockedMode != LockMode.NONE) return
+        if (idleCheckPending) return
+        idleCheckPending = true
+        handler.postDelayed(idleCheckRunnable, delayMs.coerceAtLeast(10L))
+    }
+
+    private fun onCrtcFrameRetired() {
+        val now = SystemClock.elapsedRealtime()
+        lastFrameRetireMs = now
+        if (lockedMode == LockMode.IDLE) {
+            if (idleWakePending.compareAndSet(false, true)) {
+                handler.post {
+                    idleWakePending.set(false)
+                    onIdleFrame()
+                }
+            }
+            return
+        }
+        if (lockedMode == LockMode.NONE && !idleCheckPending &&
+            idleCheckSchedulePending.compareAndSet(false, true)
+        ) {
+            handler.post {
+                idleCheckSchedulePending.set(false)
+                scheduleIdleCheck(IDLE_QUIET_MS)
+            }
+        }
     }
 
     private fun resetCounters() {
@@ -523,7 +590,7 @@ class AdaptiveRefreshRateService : Service() {
                 object : InputEventReceiver(monitor.inputChannel, handler.looper) {
                     override fun onInputEvent(event: InputEvent) {
                         if (event is MotionEvent) {
-                            onTouchInteraction()
+                            onTouchInteraction(event)
                         }
                         finishInputEvent(event, false)
                     }
@@ -541,12 +608,71 @@ class AdaptiveRefreshRateService : Service() {
         inputMonitor = null
     }
 
-    private fun onTouchInteraction() {
-        lastTouchElapsedMs = SystemClock.elapsedRealtime()
+    private fun onTouchInteraction(event: MotionEvent) {
+        val now = SystemClock.elapsedRealtime()
+        lastTouchElapsedMs = now
+        consecutiveQuickBounces = 0
+        bounceBackoffUntilMs = 0L
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN,
+            MotionEvent.ACTION_POINTER_DOWN,
+            MotionEvent.ACTION_MOVE -> {
+                touchActive = true
+            }
+            MotionEvent.ACTION_UP,
+            MotionEvent.ACTION_CANCEL -> {
+                touchActive = false
+                lastTouchUpMs = now
+            }
+            else -> {
+                lastTouchUpMs = now
+            }
+        }
         if (lockedTargetHz > 0f) {
             unlockCapIfActive()
         }
         resetCounters()
+        scheduleIdleCheck(IDLE_QUIET_MS)
+    }
+
+    private fun stepQuietIdleEnter() {
+        if (!pollRunning || lockedMode != LockMode.NONE || frameWatcher == null) return
+        if (userPeakHz <= idleFloorHz + 0.5f) return
+
+        val now = SystemClock.elapsedRealtime()
+        val frameWait =
+            if (lastFrameRetireMs > 0L) IDLE_QUIET_MS - (now - lastFrameRetireMs) else 0L
+        val touchWait =
+            when {
+                touchActive && (now - lastTouchElapsedMs < TOUCH_HOLD_IDLE_MS) ->
+                    TOUCH_HOLD_IDLE_MS - (now - lastTouchElapsedMs)
+                !touchActive && lastTouchUpMs > 0L ->
+                    IDLE_POST_TOUCH_MS - (now - lastTouchUpMs)
+                else -> 0L
+            }
+        val wakeHoldWait = nonTouchWakeUntilMs - now
+        val remainingMs = maxOf(frameWait, touchWait, wakeHoldWait, 0L)
+        if (remainingMs > 0L) {
+            scheduleIdleCheck(remainingMs)
+            return
+        }
+
+        if (isCallOrRingtoneActive() || isMediaAudioActive()) {
+            scheduleIdleCheck(POLL_INTERVAL_MS)
+            return
+        }
+
+        if (wasQuickIdleWake && lastIdleWakeAtMs > 0L && lastFrameRetireMs <= lastIdleWakeAtMs + 100L) {
+            consecutiveQuickBounces++
+            if (consecutiveQuickBounces >= 2) {
+                bounceBackoffUntilMs = now + BOUNCE_BACKOFF_MS
+            }
+        } else if (lastIdleWakeAtMs > 0L && lastFrameRetireMs > lastIdleWakeAtMs + 100L) {
+            consecutiveQuickBounces = 0
+        }
+        wasQuickIdleWake = false
+
+        lockPeakRate(LockMode.IDLE, idleFloorHz)
     }
 
     private fun stepScenarioMonitor() {
@@ -557,17 +683,20 @@ class AdaptiveRefreshRateService : Service() {
             return
         }
 
+        // While stepped down for static idle, the frame watcher wakes on the first new frame
+        if (lockedMode == LockMode.IDLE) return
+
         val sinceTouchMs = if (lastTouchElapsedMs > 0L) now - lastTouchElapsedMs else Long.MAX_VALUE
-        val inIdleCooldown = sinceTouchMs < IDLE_TOUCH_COOLDOWN_MS || now < nonTouchWakeUntilMs
+        val inTouchOrWakeHold =
+            (touchActive && (now - lastTouchElapsedMs < TOUCH_HOLD_IDLE_MS)) ||
+                (!touchActive && lastTouchUpMs > 0L && (now - lastTouchUpMs < IDLE_POST_TOUCH_MS)) ||
+                now < nonTouchWakeUntilMs
         val inVideoTouchCooldown = sinceTouchMs < VIDEO_TOUCH_COOLDOWN_MS
-        if (inIdleCooldown) {
+        if (inTouchOrWakeHold) {
             if (lockedTargetHz > 0f) unlockCapIfActive()
             resetCounters()
             return
         }
-
-        // While stepped down for static idle, the frame watcher wakes on the first new frame
-        if (lockedMode == LockMode.IDLE) return
 
         val fps = readMaxCrtcFps() ?: return
 
@@ -648,8 +777,8 @@ class AdaptiveRefreshRateService : Service() {
             return
         }
 
-        // Static idle step-down to the 5 Hz floor (1 Hz stays reserved for DOZE)
-        if (lockedMode == LockMode.NONE && frameWatcher != null && userPeakHz > idleFloorHz + 0.5f) {
+        // Fallback static idle step-down when retire_frame_event is unavailable
+        if (lockedMode == LockMode.NONE && frameWatcher == null && userPeakHz > idleFloorHz + 0.5f) {
             if (fps < IDLE_ENTER_FPS && !isMediaAudioActive()) {
                 idleTicks++
                 if (idleTicks >= IDLE_ENTER_TICKS) {
@@ -669,6 +798,8 @@ class AdaptiveRefreshRateService : Service() {
         val now = SystemClock.elapsedRealtime()
         // Ignore the frames of the step-down itself
         if (now < idleWakeArmedAtMs) return
+        lastIdleWakeAtMs = now
+        wasQuickIdleWake = (now - idleLockedAtMs) < IDLE_BOUNCE_WINDOW_MS
         wakeFromIdle("a new frame", now)
     }
 
@@ -677,15 +808,17 @@ class AdaptiveRefreshRateService : Service() {
         if (lockedMode == LockMode.IDLE) {
             wakeFromIdle("brightness change")
         } else if (lockedMode == LockMode.NONE) {
-            nonTouchWakeUntilMs = SystemClock.elapsedRealtime() + IDLE_TOUCH_COOLDOWN_MS
+            nonTouchWakeUntilMs = SystemClock.elapsedRealtime() + SCREEN_ON_WAKE_HOLD_MS
+            scheduleIdleCheck(SCREEN_ON_WAKE_HOLD_MS)
         }
     }
 
     private fun wakeFromIdle(reason: String, now: Long = SystemClock.elapsedRealtime()) {
         if (DEBUG) Log.d(TAG, "Waking from ${lockedTargetHz}Hz idle on $reason")
-        nonTouchWakeUntilMs = now + IDLE_TOUCH_COOLDOWN_MS
+        nonTouchWakeUntilMs = now + IDLE_WAKE_HOLD_MS
         unlockCapIfActive()
         resetCounters()
+        scheduleIdleCheck(IDLE_QUIET_MS)
     }
 
     private fun isMediaAudioActive(): Boolean =
@@ -716,11 +849,13 @@ class AdaptiveRefreshRateService : Service() {
         lockedMode = mode
         lockedTargetHz = targetHz
         if (mode == LockMode.IDLE) {
-            idleWakeArmedAtMs = SystemClock.elapsedRealtime() + IDLE_WAKE_SETTLE_MS
-            frameWatcher?.start()
-        } else {
-            frameWatcher?.stop()
+            val now = SystemClock.elapsedRealtime()
+            idleLockedAtMs = now
+            val settleMs =
+                if (now < bounceBackoffUntilMs) IDLE_BOUNCE_SETTLE_MS else IDLE_WAKE_SETTLE_MS
+            idleWakeArmedAtMs = now + settleMs
         }
+        syncFrameWatcher()
         syncMatchContentFrameRate()
         val floorHz = if (mode == LockMode.DOZE) panelMinHz else idleFloorHz
         applyMinRefreshRate(minOf(floorHz, targetHz))
@@ -733,7 +868,7 @@ class AdaptiveRefreshRateService : Service() {
         if (DEBUG) Log.d(TAG, "Unlocking mode=$lockedMode peak back to ${userPeakHz}Hz")
         lockedMode = LockMode.NONE
         lockedTargetHz = 0f
-        frameWatcher?.stop()
+        syncFrameWatcher()
         if (!extremeMode) {
             applyPeakRefreshRate(userPeakHz)
             if (proEnabled) {
@@ -742,6 +877,7 @@ class AdaptiveRefreshRateService : Service() {
         }
         syncMatchContentFrameRate()
         syncSleepWatch()
+        scheduleIdleCheck(IDLE_QUIET_MS)
     }
 
     private fun shouldAllowContentSwitching(): Boolean =
@@ -880,12 +1016,19 @@ class AdaptiveRefreshRateService : Service() {
         private const val POLL_INTERVAL_MS = 500L
         private const val SLEEP_WATCH_INTERVAL_MS = 50L
         private const val SCREEN_ON_DIMMING_DELAY_MS = 350L
-        private const val IDLE_TOUCH_COOLDOWN_MS = 1000L
+        private const val SCREEN_ON_WAKE_HOLD_MS = 500L
+        private const val IDLE_QUIET_MS = 250L
+        private const val IDLE_POST_TOUCH_MS = 250L
+        private const val TOUCH_HOLD_IDLE_MS = 600L
+        private const val IDLE_WAKE_HOLD_MS = 250L
         private const val VIDEO_TOUCH_COOLDOWN_MS = 4000L
         private const val DEFAULT_IDLE_FLOOR_HZ = 5.0f
         private const val IDLE_ENTER_FPS = 1.5f
         private const val IDLE_ENTER_TICKS = 1
-        private const val IDLE_WAKE_SETTLE_MS = 200L
+        private const val IDLE_WAKE_SETTLE_MS = 320L
+        private const val IDLE_BOUNCE_SETTLE_MS = 650L
+        private const val IDLE_BOUNCE_WINDOW_MS = 650L
+        private const val BOUNCE_BACKOFF_MS = 30000L
         private const val VIDEO_EXIT_CONFIRM_TICKS = 4
         private const val MAX_CRTC_INDEX = 3
         private const val DRM_CLASS_DIR = "/sys/class/drm"
