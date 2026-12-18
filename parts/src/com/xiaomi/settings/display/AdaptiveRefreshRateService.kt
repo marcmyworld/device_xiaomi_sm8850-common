@@ -83,7 +83,7 @@ class AdaptiveRefreshRateService : Service() {
     private var consecutiveClassCount = 0
     private var consecutiveOutCount = 0
     private var prevClass = RateClass.NONE
-    private var windowMinFps = 0f
+    private var prevSampleFps = -1f
     private var lastTouchElapsedMs = 0L
     private var nonTouchWakeUntilMs = 0L
 
@@ -578,6 +578,7 @@ class AdaptiveRefreshRateService : Service() {
         consecutiveClassCount = 0
         consecutiveOutCount = 0
         prevClass = RateClass.NONE
+        prevSampleFps = -1f
     }
 
     private fun ensureTouchMonitor() {
@@ -700,7 +701,7 @@ class AdaptiveRefreshRateService : Service() {
 
         val fps = readMaxCrtcFps() ?: return
 
-        // Video playback rate control outside the 4s touch cooldown:
+        // Video playback rate control outside the 500ms touch cooldown:
         // - Match video ON: match exact steady rate (24/30/60 Hz + SF content detection)
         // - Match video OFF: suppress 10/20/24 Hz matching, but cap <=30 Hz to 30 Hz and <=60 Hz to 60 Hz
         if (!inVideoTouchCooldown && userPeakHz > 30f) {
@@ -725,26 +726,32 @@ class AdaptiveRefreshRateService : Service() {
                     lockedMode == LockMode.VIDEO &&
                         ((lockedTargetHz < 35f && fps >= 33.0f) || fps >= 63.0f)
                 consecutiveOutCount = if (jumpedAboveCap) VIDEO_EXIT_CONFIRM_TICKS else 0
+                val sampleDelta =
+                    if (rateClass == prevClass && prevSampleFps >= 0f) {
+                        abs(fps - prevSampleFps)
+                    } else {
+                        Float.MAX_VALUE
+                    }
                 if (rateClass == prevClass) {
                     consecutiveClassCount++
                 } else {
                     consecutiveClassCount = 1
-                    windowMinFps = fps
                 }
-                if (fps < windowMinFps) windowMinFps = fps
                 prevClass = rateClass
+                prevSampleFps = fps
 
-                val neededTicks = if (rateClass == RateClass.HIGH) 6 else 4
                 if (lockedMode == LockMode.VIDEO && consecutiveOutCount >= VIDEO_EXIT_CONFIRM_TICKS) {
                     unlockCapIfActive()
                     resetCounters()
                     return
-                } else if (consecutiveClassCount >= neededTicks) {
+                } else if (consecutiveClassCount >= VIDEO_ENTER_TICKS &&
+                    sampleDelta <= VIDEO_STABLE_DELTA_FPS
+                ) {
                     val targetHz =
                         when {
                             rateClass == RateClass.HIGH -> 60.0f
                             !videoMatchEnabled -> 30.0f
-                            windowMinFps <= 27.5f -> 24.0f
+                            fps <= 27.5f -> 24.0f
                             else -> 30.0f
                         }
                     if (targetHz < userPeakHz - 0.5f &&
@@ -758,6 +765,7 @@ class AdaptiveRefreshRateService : Service() {
                 if (lockedMode == LockMode.VIDEO) return
             } else {
                 prevClass = RateClass.NONE
+                prevSampleFps = -1f
                 consecutiveClassCount = 0
                 if (lockedMode == LockMode.VIDEO) {
                     val jumpedAboveCap = (lockedTargetHz < 35f && fps >= 33.0f) || fps >= 63.0f
@@ -1013,7 +1021,7 @@ class AdaptiveRefreshRateService : Service() {
         private const val DIMMING_MODE_PWM = 0
         private const val DIMMING_MODE_DC = 1
 
-        private const val POLL_INTERVAL_MS = 500L
+        private const val POLL_INTERVAL_MS = 250L
         private const val SLEEP_WATCH_INTERVAL_MS = 50L
         private const val SCREEN_ON_DIMMING_DELAY_MS = 350L
         private const val SCREEN_ON_WAKE_HOLD_MS = 500L
@@ -1021,15 +1029,17 @@ class AdaptiveRefreshRateService : Service() {
         private const val IDLE_POST_TOUCH_MS = 250L
         private const val TOUCH_HOLD_IDLE_MS = 600L
         private const val IDLE_WAKE_HOLD_MS = 250L
-        private const val VIDEO_TOUCH_COOLDOWN_MS = 4000L
+        private const val VIDEO_TOUCH_COOLDOWN_MS = 500L
         private const val DEFAULT_IDLE_FLOOR_HZ = 10.0f
         private const val IDLE_ENTER_FPS = 1.5f
-        private const val IDLE_ENTER_TICKS = 1
+        private const val IDLE_ENTER_TICKS = 2
         private const val IDLE_WAKE_SETTLE_MS = 320L
         private const val IDLE_BOUNCE_SETTLE_MS = 650L
         private const val IDLE_BOUNCE_WINDOW_MS = 650L
         private const val BOUNCE_BACKOFF_MS = 30000L
+        private const val VIDEO_ENTER_TICKS = 2
         private const val VIDEO_EXIT_CONFIRM_TICKS = 4
+        private const val VIDEO_STABLE_DELTA_FPS = 4.0f
         private const val MAX_CRTC_INDEX = 3
         private const val DRM_CLASS_DIR = "/sys/class/drm"
         private const val RETIRE_FRAME_EVENT_NODE = "retire_frame_event"
