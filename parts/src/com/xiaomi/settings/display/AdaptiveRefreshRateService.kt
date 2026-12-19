@@ -31,6 +31,7 @@ import android.view.InputEvent
 import android.view.InputEventReceiver
 import android.view.InputMonitor
 import android.view.MotionEvent
+import com.xiaomi.settings.R
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
@@ -55,6 +56,7 @@ class AdaptiveRefreshRateService : Service() {
     private var screenOffPending = false
     private var extremeMode = false
     private var callActive = false
+    private var manageDimmingMode = false
     private var appliedPwmDimming: Boolean? = null
 
     private var panelMinHz = 1.0f
@@ -196,11 +198,14 @@ class AdaptiveRefreshRateService : Service() {
             return
         }
 
+        manageDimmingMode = resources.getBoolean(R.bool.config_arrManageDimmingMode)
+        val configuredFloorHz =
+            resources.getInteger(R.integer.config_arrIdleFloorHz).coerceAtLeast(1).toFloat()
         val rates = getSupportedArrRates(this)
         panelMinHz = rates.minOrNull() ?: 1.0f
         idleFloorHz =
-            rates.filter { it >= DEFAULT_IDLE_FLOOR_HZ - 0.1f }.minOrNull()
-                ?: maxOf(panelMinHz, DEFAULT_IDLE_FLOOR_HZ)
+            rates.filter { it >= configuredFloorHz - 0.1f }.minOrNull()
+                ?: maxOf(panelMinHz, configuredFloorHz)
         panelMaxHz = getMaxModeRefreshRate(this)
         crtcNodes = discoverCrtcNodes()
         val retireNodes = crtcNodes.map { File(it.parentFile, RETIRE_FRAME_EVENT_NODE) }.filter { canReadLine(it) }
@@ -376,7 +381,9 @@ class AdaptiveRefreshRateService : Service() {
                 }
                 syncAllState()
                 handler.removeCallbacks(dimmingReapplyRunnable)
-                handler.postDelayed(dimmingReapplyRunnable, SCREEN_ON_DIMMING_DELAY_MS)
+                if (manageDimmingMode) {
+                    handler.postDelayed(dimmingReapplyRunnable, SCREEN_ON_DIMMING_DELAY_MS)
+                }
             }
             isDozeState(newState) -> {
                 handler.removeCallbacks(dimmingReapplyRunnable)
@@ -845,6 +852,7 @@ class AdaptiveRefreshRateService : Service() {
     }
 
     private fun applyDimmingMode(enablePwm: Boolean) {
+        if (!manageDimmingMode) return
         if (appliedPwmDimming == enablePwm) return
         appliedPwmDimming = enablePwm
         val value = if (enablePwm) DIMMING_MODE_PWM else DIMMING_MODE_DC

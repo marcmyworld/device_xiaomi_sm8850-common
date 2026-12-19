@@ -34,8 +34,8 @@
 
     <!-- Adaptive refresh rate Pro -->
     <string name="adaptive_refresh_rate_pro_title">Adaptive refresh rate Pro</string>
-    <string name="adaptive_refresh_rate_pro_summary">Unlock 10–120 Hz range and switch dimming from DC to PWM</string>
-    <string name="adaptive_refresh_rate_pro_intro">Unlocks LTPO adaptive refresh rate scaling down to 10 Hz when idle and 1 Hz on Always-On Display, and switches display dimming from DC to PWM.\n\nTurning this off restores DC dimming and the standard 60–120 Hz range.</string>
+    <string name="adaptive_refresh_rate_pro_summary">Unlock 10–120 Hz range and video frame rate matching</string>
+    <string name="adaptive_refresh_rate_pro_intro">Unlocks LTPO adaptive refresh rate scaling down to 10 Hz when idle and 1 Hz on Always-On Display.\n\nTurning this off restores the standard 60–120 Hz range.</string>
     <string name="adaptive_refresh_rate_pro_enable_title">Use Adaptive refresh rate Pro</string>
     <string name="adaptive_refresh_rate_options_title">Playback optimization</string>
     <string name="adaptive_refresh_rate_video_title">Match video frame rate</string>
