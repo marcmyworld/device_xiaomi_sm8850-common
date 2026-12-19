@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: marcmyworld <moviesminister@gmail.com>
+Date: Sun, 20 Dec 2026 01:16:00 +0530
+Subject: [PATCH] surfaceflinger: Keep actual rates on refresh rate overlay during VRR idle
+
+Avoid replacing the refresh rate and render rate numbers with '-- --' or
+scheduling overlay-only frames when the platform VRR idle timer fires.
+
+Signed-off-by: marcmyworld <moviesminister@gmail.com>
+---
+ services/surfaceflinger/SurfaceFlinger.cpp | 13 +++----------
+ 1 file changed, 3 insertions(+), 10 deletions(-)
+
+diff --git a/services/surfaceflinger/SurfaceFlinger.cpp b/services/surfaceflinger/SurfaceFlinger.cpp
+index 3b85c469ab..f28f3511f7 100644
+--- a/services/surfaceflinger/SurfaceFlinger.cpp
++++ b/services/surfaceflinger/SurfaceFlinger.cpp
+@@ -8187,17 +8187,9 @@ void SurfaceFlinger::kernelTimerChanged(PhysicalDisplayId displayId, bool expire
+     }));
+ }
+ 
+-void SurfaceFlinger::vrrDisplayIdle(PhysicalDisplayId displayId, bool idle) {
+-    // Update the overlay on the main thread to avoid race conditions with
+-    // RefreshRateSelector::getActiveMode
+-    static_cast<void>(mScheduler->schedule([=, this] {
+-        if (const auto display = FTL_FAKE_GUARD(mStateLock, getDisplayDeviceLocked(displayId))) {
+-            if (display->isRefreshRateOverlayEnabled()) {
+-                display->onVrrIdle(idle);
+-                mScheduler->scheduleFrame();
+-            }
+-        }
+-    }));
++void SurfaceFlinger::vrrDisplayIdle(PhysicalDisplayId /*displayId*/, bool /*idle*/) {
++    // Keep the refresh rate overlay showing actual rates instead of '-- --' on VRR idle,
++    // and avoid scheduling extra overlay-only frames when the platform idle timer fires.
+ }
+ 
+ void SurfaceFlinger::enableLayerCachingTexturePool(PhysicalDisplayId displayId, bool enable) {
+-- 
+2.45.0
