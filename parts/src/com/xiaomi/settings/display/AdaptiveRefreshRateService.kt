@@ -5,8 +5,11 @@
 
 package com.xiaomi.settings.display
 
+import android.app.Notification
+import android.app.NotificationManager
 import android.app.Service
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -22,6 +25,8 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.os.UserHandle
 import android.provider.Settings
+import android.service.notification.NotificationListenerService
+import android.service.notification.StatusBarNotification
 import android.telecom.TelecomManager
 import android.telephony.TelephonyCallback
 import android.telephony.TelephonyManager
@@ -31,6 +36,7 @@ import android.view.InputEvent
 import android.view.InputEventReceiver
 import android.view.InputMonitor
 import android.view.MotionEvent
+import android.view.WindowManager
 import com.xiaomi.settings.R
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
@@ -88,6 +94,11 @@ class AdaptiveRefreshRateService : Service() {
     private var prevSampleFps = -1f
     private var lastTouchElapsedMs = 0L
     private var nonTouchWakeUntilMs = 0L
+    private var systemGestureHoldUntilMs = 0L
+    private var downFromEdge = false
+    private var edgeGestureZonePx = 0f
+    private var lastBrightness = -1f
+    private var dimBrightnessThreshold = DEFAULT_DIM_BRIGHTNESS
 
     private var crtcNodes: List<File> = emptyList()
     private var frameWatcher: FrameEventWatcher? = null
@@ -95,6 +106,8 @@ class AdaptiveRefreshRateService : Service() {
     private var inputReceiver: InputEventReceiver? = null
     private var pollRunning = false
     private var telephonyCallback: TelephonyCallback? = null
+    private var notificationListener: NotificationListenerService? = null
+    private val activeNotificationKeys = mutableSetOf<String>()
 
     private val settingsObserver =
         object : ContentObserver(handler) {
@@ -146,10 +159,10 @@ class AdaptiveRefreshRateService : Service() {
                         onDisplayStateTransition(Display.STATE_ON)
                     }
                     Intent.ACTION_USER_PRESENT -> {
-                        nonTouchWakeUntilMs = SystemClock.elapsedRealtime() + SCREEN_ON_WAKE_HOLD_MS
-                        if (lockedMode != LockMode.VIDEO) {
-                            unlockCapIfActive()
-                        }
+                        systemGestureHoldUntilMs = 0L
+                        downFromEdge = false
+                        extendNonTouchWakeHold(SCREEN_ON_WAKE_HOLD_MS)
+                        unlockCapIfActive()
                         resetCounters()
                         appliedPwmDimming = null
                         syncAllState()
@@ -168,6 +181,23 @@ class AdaptiveRefreshRateService : Service() {
                         unlockCapIfActive()
                         syncMatchContentFrameRate(allowContentSwitching = true)
                     }
+                }
+            }
+        }
+
+    private val systemEventReceiver =
+        object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                when (intent.action) {
+                    AudioManager.VOLUME_CHANGED_ACTION,
+                    AudioManager.RINGER_MODE_CHANGED_ACTION ->
+                        boostForSystemEvent("volume/ringer change", VOLUME_WAKE_HOLD_MS)
+                    Intent.ACTION_POWER_CONNECTED,
+                    Intent.ACTION_POWER_DISCONNECTED ->
+                        boostForSystemEvent("power state change", POWER_WAKE_HOLD_MS)
+                    AudioManager.ACTION_AUDIO_BECOMING_NOISY,
+                    Intent.ACTION_HEADSET_PLUG ->
+                        boostForSystemEvent("audio output change", AUDIO_ROUTE_WAKE_HOLD_MS)
                 }
             }
         }
@@ -217,6 +247,9 @@ class AdaptiveRefreshRateService : Service() {
             "Started ARR Pro service: panel=${panelMinHz}..${panelMaxHz}Hz, idleFloor=${idleFloorHz}Hz, crtcNodes=${crtcNodes.size}, frameEvents=${retireNodes.size}",
         )
 
+        edgeGestureZonePx = EDGE_GESTURE_ZONE_DP * resources.displayMetrics.density
+        dimBrightnessThreshold = readDimBrightnessThreshold()
+        lastBrightness = readCurrentBrightness() ?: -1f
         initializeDefaultStateIfNeeded()
         recoverOrphanedLowPeakIfNeeded()
         registerObservers()
@@ -250,6 +283,10 @@ class AdaptiveRefreshRateService : Service() {
                 getSystemService(TelephonyManager::class.java)?.unregisterTelephonyCallback(cb)
             }
         }
+        runCatching { notificationListener?.unregisterAsSystemService() }
+        notificationListener = null
+        activeNotificationKeys.clear()
+        runCatching { unregisterReceiver(systemEventReceiver) }
         runCatching { unregisterReceiver(screenReceiver) }
         super.onDestroy()
     }
@@ -297,6 +334,17 @@ class AdaptiveRefreshRateService : Service() {
             }
         registerReceiver(screenReceiver, filter)
 
+        val systemEventFilter =
+            IntentFilter().apply {
+                addAction(AudioManager.VOLUME_CHANGED_ACTION)
+                addAction(AudioManager.RINGER_MODE_CHANGED_ACTION)
+                addAction(Intent.ACTION_POWER_CONNECTED)
+                addAction(Intent.ACTION_POWER_DISCONNECTED)
+                addAction(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
+                addAction(Intent.ACTION_HEADSET_PLUG)
+            }
+        registerReceiver(systemEventReceiver, systemEventFilter, Context.RECEIVER_NOT_EXPORTED)
+
         val displayManager = getSystemService(DisplayManager::class.java)
         displayManager?.registerDisplayListener(displayListener, handler)
         displayManager?.registerDisplayListener(
@@ -321,6 +369,30 @@ class AdaptiveRefreshRateService : Service() {
             telephonyCallback = callback
         }.onFailure { e ->
             Log.w(TAG, "Failed to register TelephonyCallback", e)
+        }
+
+        val listener =
+            object : NotificationListenerService() {
+                override fun onNotificationPosted(
+                    sbn: StatusBarNotification?,
+                    rankingMap: RankingMap?,
+                ) {
+                    if (sbn != null) onNotificationEvent(sbn, rankingMap)
+                }
+
+                override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+                    sbn?.key?.let { activeNotificationKeys.remove(it) }
+                }
+            }
+        runCatching {
+            listener.registerAsSystemService(
+                this,
+                ComponentName(this, AdaptiveRefreshRateService::class.java),
+                UserHandle.USER_ALL,
+            )
+            notificationListener = listener
+        }.onFailure { e ->
+            Log.w(TAG, "Failed to register system NotificationListener", e)
         }
     }
 
@@ -374,7 +446,10 @@ class AdaptiveRefreshRateService : Service() {
         syncSleepWatch()
         when {
             newState == Display.STATE_ON -> {
-                nonTouchWakeUntilMs = SystemClock.elapsedRealtime() + SCREEN_ON_WAKE_HOLD_MS
+                systemGestureHoldUntilMs = 0L
+                downFromEdge = false
+                extendNonTouchWakeHold(SCREEN_ON_WAKE_HOLD_MS)
+                lastBrightness = readCurrentBrightness() ?: -1f
                 appliedPwmDimming = null
                 if (lockedMode == LockMode.DOZE) {
                     unlockCapIfActive()
@@ -622,15 +697,42 @@ class AdaptiveRefreshRateService : Service() {
         consecutiveQuickBounces = 0
         bounceBackoffUntilMs = 0L
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN,
+            MotionEvent.ACTION_DOWN -> {
+                touchActive = true
+                systemGestureHoldUntilMs = 0L
+                val widthPx = readDisplayWidthPx()
+                val x = event.rawX
+                downFromEdge = widthPx > 0 && (x <= edgeGestureZonePx || x >= widthPx - edgeGestureZonePx)
+            }
             MotionEvent.ACTION_POINTER_DOWN,
             MotionEvent.ACTION_MOVE -> {
                 touchActive = true
+                systemGestureHoldUntilMs = 0L
             }
-            MotionEvent.ACTION_UP,
+            MotionEvent.ACTION_UP -> {
+                touchActive = false
+                downFromEdge = false
+                lastTouchUpMs = now
+                systemGestureHoldUntilMs = 0L
+            }
             MotionEvent.ACTION_CANCEL -> {
                 touchActive = false
                 lastTouchUpMs = now
+                if (downFromEdge) {
+                    // Edge back gesture monitor stole the stream, so we won't receive ACTION_MOVE
+                    // while held or ACTION_UP on release. Block VIDEO re-locking for 6 s without
+                    // affecting static IDLE behavior.
+                    systemGestureHoldUntilMs = now + SYSTEM_GESTURE_HOLD_MS
+                    if (DEBUG) {
+                        Log.d(
+                            TAG,
+                            "Edge gesture pilfered input (ACTION_CANCEL): blocking VIDEO cap for ${SYSTEM_GESTURE_HOLD_MS}ms",
+                        )
+                    }
+                } else {
+                    systemGestureHoldUntilMs = 0L
+                }
+                downFromEdge = false
             }
             else -> {
                 lastTouchUpMs = now
@@ -670,12 +772,20 @@ class AdaptiveRefreshRateService : Service() {
             return
         }
 
-        if (wasQuickIdleWake && lastIdleWakeAtMs > 0L && lastFrameRetireMs <= lastIdleWakeAtMs + 100L) {
+        if (wasQuickIdleWake && lastIdleWakeAtMs > 0L &&
+            (now - lastIdleWakeAtMs) <= IDLE_BOUNCE_WINDOW_MS + IDLE_QUIET_MS
+        ) {
             consecutiveQuickBounces++
             if (consecutiveQuickBounces >= 2) {
                 bounceBackoffUntilMs = now + BOUNCE_BACKOFF_MS
+                if (DEBUG) {
+                    Log.d(
+                        TAG,
+                        "Idle bounce backoff active for ${BOUNCE_BACKOFF_MS}ms (settle=${IDLE_BOUNCE_SETTLE_MS}ms)",
+                    )
+                }
             }
-        } else if (lastIdleWakeAtMs > 0L && lastFrameRetireMs > lastIdleWakeAtMs + 100L) {
+        } else if (lastIdleWakeAtMs > 0L) {
             consecutiveQuickBounces = 0
         }
         wasQuickIdleWake = false
@@ -696,10 +806,11 @@ class AdaptiveRefreshRateService : Service() {
 
         val sinceTouchMs = if (lastTouchElapsedMs > 0L) now - lastTouchElapsedMs else Long.MAX_VALUE
         val inTouchOrWakeHold =
-            (touchActive && (now - lastTouchElapsedMs < TOUCH_HOLD_IDLE_MS)) ||
+            touchActive ||
                 (!touchActive && lastTouchUpMs > 0L && (now - lastTouchUpMs < IDLE_POST_TOUCH_MS)) ||
-                now < nonTouchWakeUntilMs
-        val inVideoTouchCooldown = sinceTouchMs < VIDEO_TOUCH_COOLDOWN_MS
+                now < nonTouchWakeUntilMs ||
+                now < systemGestureHoldUntilMs
+        val inVideoTouchCooldown = touchActive || sinceTouchMs < VIDEO_TOUCH_COOLDOWN_MS
         if (inTouchOrWakeHold) {
             if (lockedTargetHz > 0f) unlockCapIfActive()
             resetCounters()
@@ -815,26 +926,127 @@ class AdaptiveRefreshRateService : Service() {
         if (now < idleWakeArmedAtMs) return
         lastIdleWakeAtMs = now
         wasQuickIdleWake = (now - idleLockedAtMs) < IDLE_BOUNCE_WINDOW_MS
-        wakeFromIdle("a new frame", now)
+        wakeFromIdle("a new frame", IDLE_WAKE_HOLD_MS, now)
     }
 
     private fun onDisplayBrightnessChanged() {
         if (displayState != Display.STATE_ON || screenOffPending || !proEnabled || extremeMode) return
-        if (lockedMode == LockMode.IDLE) {
-            wakeFromIdle("brightness change")
-        } else if (lockedMode == LockMode.NONE) {
-            nonTouchWakeUntilMs = SystemClock.elapsedRealtime() + SCREEN_ON_WAKE_HOLD_MS
-            scheduleIdleCheck(SCREEN_ON_WAKE_HOLD_MS)
+        val current = readCurrentBrightness()
+        val prev = lastBrightness
+        if (current != null) {
+            lastBrightness = current
+            val delta = if (prev >= 0f) abs(current - prev) else BRIGHTNESS_WAKE_DELTA
+            val crossedIntoDim = prev > dimBrightnessThreshold && current <= dimBrightnessThreshold
+            val dimmedBelowThreshold = prev >= 0f && current < prev && current <= dimBrightnessThreshold
+            if (delta < BRIGHTNESS_WAKE_DELTA && !crossedIntoDim) {
+                return
+            }
+            if (crossedIntoDim || dimmedBelowThreshold) {
+                boostForSystemEvent("display dim", DIM_WAKE_HOLD_MS)
+                return
+            }
+        }
+        when (lockedMode) {
+            LockMode.IDLE -> wakeFromIdle("brightness change", IDLE_WAKE_HOLD_MS)
+            LockMode.NONE -> {
+                extendNonTouchWakeHold(SCREEN_ON_WAKE_HOLD_MS)
+                scheduleIdleCheck(SCREEN_ON_WAKE_HOLD_MS)
+            }
+            else -> Unit
         }
     }
 
-    private fun wakeFromIdle(reason: String, now: Long = SystemClock.elapsedRealtime()) {
-        if (DEBUG) Log.d(TAG, "Waking from ${lockedTargetHz}Hz idle on $reason")
-        nonTouchWakeUntilMs = now + IDLE_WAKE_HOLD_MS
+    private fun onNotificationEvent(
+        sbn: StatusBarNotification,
+        rankingMap: NotificationListenerService.RankingMap?,
+    ) {
+        val notification = sbn.notification ?: return
+        val flags = notification.flags
+        val key = sbn.key
+        if (sbn.isOngoing ||
+            (flags and (Notification.FLAG_FOREGROUND_SERVICE or Notification.FLAG_GROUP_SUMMARY)) != 0
+        ) {
+            return
+        }
+        val ranking = NotificationListenerService.Ranking()
+        if (rankingMap != null && rankingMap.getRanking(key, ranking)) {
+            if (ranking.isSuspended || ranking.importance < NotificationManager.IMPORTANCE_DEFAULT) {
+                return
+            }
+        }
+        if ((notification.extras?.getInt(Notification.EXTRA_PROGRESS_MAX, 0) ?: 0) > 0) {
+            return
+        }
+        val isNew = activeNotificationKeys.add(key)
+        if (!isNew && (flags and Notification.FLAG_ONLY_ALERT_ONCE) != 0) {
+            return
+        }
+        boostForSystemEvent("notification posted", NOTIFICATION_WAKE_HOLD_MS)
+    }
+
+    private fun boostForSystemEvent(
+        reason: String,
+        holdMs: Long,
+        now: Long = SystemClock.elapsedRealtime(),
+    ) {
+        if (displayState != Display.STATE_ON || screenOffPending || !proEnabled || extremeMode) return
+        when (lockedMode) {
+            LockMode.IDLE -> wakeFromIdle(reason, holdMs, now)
+            LockMode.VIDEO -> wakeFromVideo(reason, holdMs, now)
+            LockMode.NONE -> {
+                extendNonTouchWakeHold(holdMs, now)
+                scheduleIdleCheck(holdMs)
+            }
+            LockMode.DOZE -> Unit
+        }
+    }
+
+    private fun extendNonTouchWakeHold(holdMs: Long, now: Long = SystemClock.elapsedRealtime()) {
+        val until = now + holdMs
+        if (until > nonTouchWakeUntilMs) nonTouchWakeUntilMs = until
+    }
+
+    private fun wakeFromIdle(
+        reason: String,
+        holdMs: Long = IDLE_WAKE_HOLD_MS,
+        now: Long = SystemClock.elapsedRealtime(),
+    ) {
+        if (DEBUG) Log.d(TAG, "Waking from ${lockedTargetHz}Hz idle on $reason (hold=${holdMs}ms)")
+        extendNonTouchWakeHold(holdMs, now)
         unlockCapIfActive()
         resetCounters()
-        scheduleIdleCheck(IDLE_QUIET_MS)
+        scheduleIdleCheck(maxOf(IDLE_QUIET_MS, holdMs))
     }
+
+    private fun wakeFromVideo(
+        reason: String,
+        holdMs: Long,
+        now: Long = SystemClock.elapsedRealtime(),
+    ) {
+        if (DEBUG) Log.d(TAG, "Waking from ${lockedTargetHz}Hz video cap on $reason (hold=${holdMs}ms)")
+        extendNonTouchWakeHold(holdMs, now)
+        unlockCapIfActive()
+        resetCounters()
+    }
+
+    private fun readDisplayWidthPx(): Int =
+        runCatching {
+            getSystemService(WindowManager::class.java)?.maximumWindowMetrics?.bounds?.width()
+        }.getOrNull() ?: resources.displayMetrics.widthPixels
+
+    private fun readCurrentBrightness(): Float? =
+        runCatching {
+            val info =
+                getSystemService(DisplayManager::class.java)
+                    ?.getDisplay(Display.DEFAULT_DISPLAY)
+                    ?.brightnessInfo ?: return@runCatching null
+            if (!info.adjustedBrightness.isNaN()) info.adjustedBrightness else info.brightness
+        }.getOrNull()
+
+    private fun readDimBrightnessThreshold(): Float =
+        runCatching {
+            resources.getFloat(com.android.internal.R.dimen.config_screenBrightnessDimFloat)
+        }.getOrDefault(DEFAULT_DIM_BRIGHTNESS)
 
     private fun isMediaAudioActive(): Boolean =
         getSystemService(AudioManager::class.java)?.isMusicActive == true
@@ -1032,18 +1244,27 @@ class AdaptiveRefreshRateService : Service() {
         private const val POLL_INTERVAL_MS = 250L
         private const val SLEEP_WATCH_INTERVAL_MS = 50L
         private const val SCREEN_ON_DIMMING_DELAY_MS = 350L
-        private const val SCREEN_ON_WAKE_HOLD_MS = 500L
+        private const val SCREEN_ON_WAKE_HOLD_MS = 350L
         private const val IDLE_QUIET_MS = 250L
         private const val IDLE_POST_TOUCH_MS = 250L
         private const val TOUCH_HOLD_IDLE_MS = 600L
         private const val IDLE_WAKE_HOLD_MS = 250L
+        private const val SYSTEM_GESTURE_HOLD_MS = 6000L
+        private const val EDGE_GESTURE_ZONE_DP = 48f
+        private const val VOLUME_WAKE_HOLD_MS = 700L
+        private const val NOTIFICATION_WAKE_HOLD_MS = 1000L
+        private const val POWER_WAKE_HOLD_MS = 1500L
+        private const val AUDIO_ROUTE_WAKE_HOLD_MS = 500L
+        private const val DIM_WAKE_HOLD_MS = 1500L
+        private const val BRIGHTNESS_WAKE_DELTA = 0.01f
+        private const val DEFAULT_DIM_BRIGHTNESS = 0.05f
         private const val VIDEO_TOUCH_COOLDOWN_MS = 500L
         private const val DEFAULT_IDLE_FLOOR_HZ = 10.0f
         private const val IDLE_ENTER_FPS = 1.5f
         private const val IDLE_ENTER_TICKS = 2
-        private const val IDLE_WAKE_SETTLE_MS = 320L
-        private const val IDLE_BOUNCE_SETTLE_MS = 650L
-        private const val IDLE_BOUNCE_WINDOW_MS = 650L
+        private const val IDLE_WAKE_SETTLE_MS = 750L
+        private const val IDLE_BOUNCE_SETTLE_MS = 1000L
+        private const val IDLE_BOUNCE_WINDOW_MS = 1000L
         private const val BOUNCE_BACKOFF_MS = 30000L
         private const val VIDEO_ENTER_TICKS = 2
         private const val VIDEO_EXIT_CONFIRM_TICKS = 4
