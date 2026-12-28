@@ -9,11 +9,14 @@
     android:versionCode="1"
     android:versionName="1.0">
 
+    <uses-permission android:name="android.permission.CONTROL_DISPLAY_BRIGHTNESS" />
     <uses-permission android:name="android.permission.DEVICE_POWER" />
     <uses-permission android:name="android.permission.INTERACT_ACROSS_USERS_FULL" />
     <uses-permission android:name="android.permission.MODIFY_PHONE_STATE" />
+    <uses-permission android:name="android.permission.MONITOR_INPUT" />
     <uses-permission android:name="android.permission.READ_PRIVILEGED_PHONE_STATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.STATUS_BAR_SERVICE" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />
@@ -75,6 +78,22 @@
                 android:value="@string/esim_settings_summary" />
         </activity>
 
+        <activity
+            android:name=".display.AdaptiveRefreshRateSettingsActivity"
+            android:configChanges="orientation|screenSize"
+            android:exported="true"
+            android:label="@string/adaptive_refresh_rate_pro_title"
+            android:theme="@style/Theme.SubSettingsBase">
+            <intent-filter>
+                <action android:name="com.android.settings.action.IA_SETTINGS" />
+            </intent-filter>
+            <meta-data
+                android:name="com.android.settings.category"
+                android:value="com.android.settings.category.ia.display" />
+            <meta-data
+                android:name="com.android.settings.summary"
+                android:value="@string/adaptive_refresh_rate_pro_summary" />
+        </activity>
 
         <activity
             android:name=".haptics.HapticsSettingsActivity"
@@ -104,6 +123,9 @@
             android:name=".haptics.HapticsService"
             android:exported="false" />
 
+        <service
+            android:name=".display.AdaptiveRefreshRateService"
+            android:exported="false" />
 
         <service
             android:name=".display.ColorModeService"

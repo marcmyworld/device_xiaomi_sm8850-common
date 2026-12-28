@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     SPDX-FileCopyrightText: The LineageOS Project
+     SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- Minimum interactive refresh rate (Hz) used when Adaptive refresh rate Pro is active. -->
+    <integer name="config_arrIdleFloorHz">10</integer>
+
+    <!-- Whether Adaptive refresh rate Pro toggles DC/PWM display dimming mode via DisplayFeature. -->
+    <bool name="config_arrManageDimmingMode">false</bool>
+</resources>
