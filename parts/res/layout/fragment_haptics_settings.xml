@@ -1,0 +1,887 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     SPDX-FileCopyrightText: The LineageOS Project
+     SPDX-License-Identifier: Apache-2.0
+-->
+<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/haptics_scroll_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:clipToPadding="false"
+    android:fillViewport="true"
+    android:paddingHorizontal="16dp"
+    android:paddingTop="8dp"
+    android:paddingBottom="28dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:orientation="vertical">
+
+        <!-- Unsupported fallback banner -->
+        <TextView
+            android:id="@+id/haptics_unavailable_banner"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            android:background="@drawable/bg_haptics_card"
+            android:padding="16dp"
+            android:text="@string/haptics_unavailable_summary"
+            android:textAppearance="@style/TextAppearance.SettingsLib.BodyMedium"
+            android:textColor="@color/settingslib_materialColorError"
+            android:visibility="gone" />
+
+        <!-- Section 1: Profile selector -->
+        <LinearLayout
+            android:id="@+id/card_profiles"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            android:background="@drawable/bg_haptics_card"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/haptics_profile_category"
+                    android:textAppearance="@style/TextAppearance.SettingsLib.TitleMedium.Emphasized"
+                    android:textColor="@color/settingslib_materialColorOnSurface" />
+
+                <TextView
+                    android:id="@+id/text_live_badge"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_haptics_badge"
+                    android:paddingHorizontal="10dp"
+                    android:paddingVertical="3dp"
+                    android:text="@string/haptics_live_badge"
+                    android:textAppearance="@style/TextAppearance.SettingsLib.LabelSmall"
+                    android:textColor="@color/settingslib_materialColorOnSecondaryContainer" />
+            </LinearLayout>
+
+            <GridLayout
+                android:id="@+id/grid_presets"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:columnCount="2"
+                android:useDefaultMargins="false">
+
+                <LinearLayout
+                    android:id="@+id/card_profile_stock"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_columnWeight="1"
+                    android:layout_marginEnd="5dp"
+                    android:layout_marginBottom="10dp"
+                    android:background="@drawable/bg_haptics_preset_unselected"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:orientation="vertical"
+                    android:padding="14dp">
+
+                    <TextView
+                        android:id="@+id/title_profile_stock"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/haptics_profile_stock_title"
+                        android:textAppearance="@style/TextAppearance.SettingsLib.TitleSmall.Emphasized"
+                        android:textColor="@color/settingslib_materialColorOnSurface" />
+
+                    <TextView
+                        android:id="@+id/sub_profile_stock"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="@string/haptics_profile_stock_short"
+                        android:textAppearance="@style/TextAppearance.SettingsLib.BodySmall"
+                        android:textColor="@color/settingslib_materialColorOnSurfaceVariant" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/card_profile_balanced"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_columnWeight="1"
+                    android:layout_marginStart="5dp"
+                    android:layout_marginBottom="10dp"
+                    android:background="@drawable/bg_haptics_preset_unselected"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:orientation="vertical"
+                    android:padding="14dp">
+
+                    <TextView
+                        android:id="@+id/title_profile_balanced"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/haptics_profile_balanced_title"
+                        android:textAppearance="@style/TextAppearance.SettingsLib.TitleSmall.Emphasized"
+                        android:textColor="@color/settingslib_materialColorOnSurface" />
+
+                    <TextView
+                        android:id="@+id/sub_profile_balanced"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="@string/haptics_profile_balanced_short"
+                        android:textAppearance="@style/TextAppearance.SettingsLib.BodySmall"
+                        android:textColor="@color/settingslib_materialColorOnSurfaceVariant" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/card_profile_crisp"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_columnWeight="1"
+                    android:layout_marginEnd="5dp"
+                    android:background="@drawable/bg_haptics_preset_unselected"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:orientation="vertical"
+                    android:padding="14dp">
+
+                    <TextView
+                        android:id="@+id/title_profile_crisp"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/haptics_profile_crisp_tight_title"
+                        android:textAppearance="@style/TextAppearance.SettingsLib.TitleSmall.Emphasized"
+                        android:textColor="@color/settingslib_materialColorOnSurface" />
+
+                    <TextView
+                        android:id="@+id/sub_profile_crisp"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="@string/haptics_profile_crisp_short"
+                        android:textAppearance="@style/TextAppearance.SettingsLib.BodySmall"
+                        android:textColor="@color/settingslib_materialColorOnSurfaceVariant" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/card_profile_thin"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_columnWeight="1"
+                    android:layout_marginStart="5dp"
+                    android:background="@drawable/bg_haptics_preset_unselected"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:orientation="vertical"
+                    android:padding="14dp">
+
+                    <TextView
+                        android:id="@+id/title_profile_thin"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/haptics_profile_thin_light_title"
+                        android:textAppearance="@style/TextAppearance.SettingsLib.TitleSmall.Emphasized"
+                        android:textColor="@color/settingslib_materialColorOnSurface" />
+
+                    <TextView
+                        android:id="@+id/sub_profile_thin"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="@string/haptics_profile_thin_short"
+                        android:textAppearance="@style/TextAppearance.SettingsLib.BodySmall"
+                        android:textColor="@color/settingslib_materialColorOnSurfaceVariant" />
+                </LinearLayout>
+            </GridLayout>
+
+            <!-- Custom full-width selector row -->
+            <LinearLayout
+                android:id="@+id/card_profile_custom"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:background="@drawable/bg_haptics_preset_unselected"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="14dp"
+                android:paddingVertical="12dp">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/title_profile_custom"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/haptics_profile_custom_title"
+                        android:textAppearance="@style/TextAppearance.SettingsLib.TitleSmall.Emphasized"
+                        android:textColor="@color/settingslib_materialColorOnSurface" />
+
+                    <TextView
+                        android:id="@+id/sub_profile_custom"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="@string/haptics_profile_custom_short"
+                        android:textAppearance="@style/TextAppearance.SettingsLib.BodySmall"
+                        android:textColor="@color/settingslib_materialColorOnSurfaceVariant" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/badge_saved_profile"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_haptics_badge"
+                    android:ellipsize="end"
+                    android:maxWidth="140dp"
+                    android:maxLines="1"
+                    android:paddingHorizontal="10dp"
+                    android:paddingVertical="4dp"
+                    android:textAppearance="@style/TextAppearance.SettingsLib.LabelSmall"
+                    android:textColor="@color/settingslib_materialColorOnSecondaryContainer"
+                    android:visibility="gone" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Section 2: Response Curve (visible for non-Stock profiles) -->
+        <LinearLayout
+            android:id="@+id/card_response"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            android:background="@drawable/bg_haptics_card"
+            android:clipChildren="false"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/haptics_gain_curve_title"
+                    android:textAppearance="@style/TextAppearance.SettingsLib.TitleMedium.Emphasized"
+                    android:textColor="@color/settingslib_materialColorOnSurface" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/haptics_gain_curve_scope"
+                    android:textAppearance="@style/TextAppearance.SettingsLib.LabelSmall"
+                    android:textColor="@color/settingslib_materialColorOnSurfaceVariant" />
+            </LinearLayout>
+
+            <!-- 3-segment curve switch -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/bg_haptics_segment_track"
+                android:orientation="horizontal"
+                android:padding="4dp">
+
+                <TextView
+                    android:id="@+id/btn_curve_cap"
+                    android:layout_width="0dp"
+                    android:layout_height="36dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_haptics_pill_selected"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:text="@string/haptics_curve_cap_label"
+                    android:textAppearance="@style/TextAppearance.SettingsLib.LabelLarge"
+                    android:textColor="@color/settingslib_materialColorOnPrimary" />
+
+                <TextView
+                    android:id="@+id/btn_curve_dynamic"
+                    android:layout_width="0dp"
+                    android:layout_height="36dp"
+                    android:layout_marginStart="4dp"
+                    android:layout_weight="1"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:text="@string/haptics_curve_dynamic_label"
+                    android:textAppearance="@style/TextAppearance.SettingsLib.LabelLarge"
+                    android:textColor="@color/settingslib_materialColorOnSurfaceVariant" />
+
+                <TextView
+                    android:id="@+id/btn_curve_linear"
+                    android:layout_width="0dp"
+                    android:layout_height="36dp"
+                    android:layout_marginStart="4dp"
+                    android:layout_weight="1"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:text="@string/haptics_curve_linear_label"
+                    android:textAppearance="@style/TextAppearance.SettingsLib.LabelLarge"
+                    android:textColor="@color/settingslib_materialColorOnSurfaceVariant" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/text_curve_summary"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:textAppearance="@style/TextAppearance.SettingsLib.BodySmall"
+                android:textColor="@color/settingslib_materialColorOnSurfaceVariant" />
+
+            <LinearLayout
+                android:id="@+id/layout_min_floor"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:clipChildren="false"
+                android:orientation="vertical">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/haptics_min_gain_floor_title"
+                        android:textAppearance="@style/TextAppearance.SettingsLib.BodyMedium.Emphasized"
+                        android:textColor="@color/settingslib_materialColorOnSurface" />
+
+                    <TextView
+                        android:id="@+id/text_floor_value"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/bg_haptics_badge"
+                        android:paddingHorizontal="10dp"
+                        android:paddingVertical="3dp"
+                        android:textAppearance="@style/TextAppearance.SettingsLib.LabelMedium"
+                        android:textColor="@color/settingslib_materialColorOnSecondaryContainer" />
+                </LinearLayout>
+
+                <com.google.android.material.slider.Slider
+                    android:id="@+id/slider_min_floor"
+                    style="@style/SettingslibSliderStyle.Expressive"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:theme="@style/Theme.MaterialComponents.DayNight" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Section 3: Custom Calibration Studio (visible only in Custom profile) -->
+        <LinearLayout
+            android:id="@+id/card_custom_studio"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            android:background="@drawable/bg_haptics_card"
+            android:clipChildren="false"
+            android:orientation="vertical"
+            android:padding="16dp"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/haptics_studio_title"
+                    android:textAppearance="@style/TextAppearance.SettingsLib.TitleMedium.Emphasized"
+                    android:textColor="@color/settingslib_materialColorOnSurface" />
+
+                <TextView
+                    android:id="@+id/btn_from_preset"
+                    android:layout_width="wrap_content"
+                    android:layout_height="32dp"
+                    android:background="@drawable/bg_haptics_pill_unselected"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:paddingHorizontal="12dp"
+                    android:text="@string/haptics_action_preset"
+                    android:textAppearance="@style/TextAppearance.SettingsLib.LabelMedium"
+                    android:textColor="@color/settingslib_materialColorOnSurface" />
+
+                <TextView
+                    android:id="@+id/btn_profiles"
+                    android:layout_width="wrap_content"
+                    android:layout_height="32dp"
+                    android:layout_marginStart="6dp"
+                    android:background="@drawable/bg_haptics_pill_unselected"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:paddingHorizontal="12dp"
+                    android:text="@string/haptics_action_profiles"
+                    android:textAppearance="@style/TextAppearance.SettingsLib.LabelMedium"
+                    android:textColor="@color/settingslib_materialColorOnSurface" />
+
+                <TextView
+                    android:id="@+id/btn_reset_custom"
+                    android:layout_width="wrap_content"
+                    android:layout_height="32dp"
+                    android:layout_marginStart="6dp"
+                    android:background="@drawable/bg_haptics_pill_unselected"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:paddingHorizontal="12dp"
+                    android:text="@string/haptics_test_reset"
+                    android:textAppearance="@style/TextAppearance.SettingsLib.LabelMedium"
+                    android:textColor="@color/settingslib_materialColorOnSurface" />
+            </LinearLayout>
+
+            <!-- Category selector strip -->
+            <HorizontalScrollView
+                android:id="@+id/scroll_category_tabs"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:clipToPadding="false"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:id="@+id/category_tabs_container"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal" />
+            </HorizontalScrollView>
+
+            <!-- Focused inspector panel for active category -->
+            <LinearLayout
+                android:id="@+id/panel_inspector"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/bg_haptics_card_tonal"
+                android:clipChildren="false"
+                android:orientation="vertical"
+                android:padding="14dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/inspector_title"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:textAppearance="@style/TextAppearance.SettingsLib.TitleSmall.Emphasized"
+                        android:textColor="@color/settingslib_materialColorOnSurface" />
+
+                    <TextView
+                        android:id="@+id/inspector_strength_badge"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/bg_haptics_badge"
+                        android:paddingHorizontal="10dp"
+                        android:paddingVertical="3dp"
+                        android:textAppearance="@style/TextAppearance.SettingsLib.LabelMedium"
+                        android:textColor="@color/settingslib_materialColorOnSecondaryContainer" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/inspector_desc"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:textAppearance="@style/TextAppearance.SettingsLib.BodySmall"
+                    android:textColor="@color/settingslib_materialColorOnSurfaceVariant" />
+
+                <com.google.android.material.slider.Slider
+                    android:id="@+id/slider_category_strength"
+                    style="@style/SettingslibSliderStyle.Expressive"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:theme="@style/Theme.MaterialComponents.DayNight" />
+
+                <!-- Waveform sub-panel (Click..Spin) -->
+                <LinearLayout
+                    android:id="@+id/inspector_waveform_panel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="vertical">
+
+                    <ImageView
+                        android:id="@+id/inspector_illustration"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:adjustViewBounds="true"
+                        android:background="?android:attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:contentDescription="@string/haptics_tap_to_preview"
+                        android:focusable="true"
+                        android:maxHeight="92dp" />
+
+                    <LinearLayout
+                        android:id="@+id/row_pick_waveform"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:background="@drawable/bg_haptics_card"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="14dp"
+                        android:paddingVertical="12dp">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/haptics_waveform_label"
+                                android:textAppearance="@style/TextAppearance.SettingsLib.LabelSmall"
+                                android:textColor="@color/settingslib_materialColorPrimary" />
+
+                            <TextView
+                                android:id="@+id/inspector_waveform_name"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:textAppearance="@style/TextAppearance.SettingsLib.BodyMedium.Emphasized"
+                                android:textColor="@color/settingslib_materialColorOnSurface" />
+                        </LinearLayout>
+
+                        <ImageView
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_haptics_chevron" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Timed/Alerts sub-panel -->
+                <LinearLayout
+                    android:id="@+id/inspector_timed_panel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <LinearLayout
+                        android:id="@+id/row_shape_short_pulses"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/bg_haptics_card"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="14dp"
+                        android:paddingVertical="10dp">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="12dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/haptics_shape_short_pulses_title"
+                                android:textAppearance="@style/TextAppearance.SettingsLib.BodyMedium.Emphasized"
+                                android:textColor="@color/settingslib_materialColorOnSurface" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:text="@string/haptics_shape_short_pulses_summary"
+                                android:textAppearance="@style/TextAppearance.SettingsLib.BodySmall"
+                                android:textColor="@color/settingslib_materialColorOnSurfaceVariant" />
+                        </LinearLayout>
+
+                        <com.google.android.material.materialswitch.MaterialSwitch
+                            android:id="@+id/switch_shape_short"
+                            style="?expressiveSwitchStyle"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:theme="@style/Theme.Material3.DynamicColors.DayNight" />
+                    </LinearLayout>
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Global trigger sensitivity -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:clipChildren="false"
+                android:orientation="vertical">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/haptics_scale_bias_title"
+                        android:textAppearance="@style/TextAppearance.SettingsLib.BodyMedium.Emphasized"
+                        android:textColor="@color/settingslib_materialColorOnSurface" />
+
+                    <TextView
+                        android:id="@+id/text_bias_value"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/bg_haptics_badge"
+                        android:paddingHorizontal="10dp"
+                        android:paddingVertical="3dp"
+                        android:textAppearance="@style/TextAppearance.SettingsLib.LabelMedium"
+                        android:textColor="@color/settingslib_materialColorOnSecondaryContainer" />
+                </LinearLayout>
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="@string/haptics_scale_bias_summary"
+                    android:textAppearance="@style/TextAppearance.SettingsLib.BodySmall"
+                    android:textColor="@color/settingslib_materialColorOnSurfaceVariant" />
+
+                <com.google.android.material.slider.Slider
+                    android:id="@+id/slider_scale_bias"
+                    style="@style/SettingslibSliderStyle.Expressive"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:theme="@style/Theme.MaterialComponents.DayNight" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Section 4: Interactive Audition Studio -->
+        <LinearLayout
+            android:id="@+id/card_audition"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            android:background="@drawable/bg_haptics_card"
+            android:clipChildren="false"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/haptics_test_category"
+                    android:textAppearance="@style/TextAppearance.SettingsLib.TitleMedium.Emphasized"
+                    android:textColor="@color/settingslib_materialColorOnSurface" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/haptics_tap_to_preview"
+                    android:textAppearance="@style/TextAppearance.SettingsLib.LabelSmall"
+                    android:textColor="@color/settingslib_materialColorOnSurfaceVariant" />
+            </LinearLayout>
+
+            <GridLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:columnCount="4"
+                android:useDefaultMargins="false">
+
+                <TextView
+                    android:id="@+id/pad_tick"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_columnWeight="1"
+                    android:layout_marginEnd="6dp"
+                    android:layout_marginBottom="8dp"
+                    android:background="@drawable/bg_haptics_pad_btn"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:maxLines="1"
+                    android:text="@string/haptics_test_tick"
+                    android:textAppearance="@style/TextAppearance.SettingsLib.LabelMedium"
+                    android:textColor="@color/settingslib_materialColorOnSecondaryContainer" />
+
+                <TextView
+                    android:id="@+id/pad_click"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_columnWeight="1"
+                    android:layout_marginEnd="6dp"
+                    android:layout_marginBottom="8dp"
+                    android:background="@drawable/bg_haptics_pad_btn"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:maxLines="1"
+                    android:text="@string/haptics_test_key_press"
+                    android:textAppearance="@style/TextAppearance.SettingsLib.LabelMedium"
+                    android:textColor="@color/settingslib_materialColorOnSecondaryContainer" />
+
+                <TextView
+                    android:id="@+id/pad_double"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_columnWeight="1"
+                    android:layout_marginEnd="6dp"
+                    android:layout_marginBottom="8dp"
+                    android:background="@drawable/bg_haptics_pad_btn"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:maxLines="1"
+                    android:text="@string/haptics_test_double_tap"
+                    android:textAppearance="@style/TextAppearance.SettingsLib.LabelMedium"
+                    android:textColor="@color/settingslib_materialColorOnSecondaryContainer" />
+
+                <TextView
+                    android:id="@+id/pad_heavy"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_columnWeight="1"
+                    android:layout_marginBottom="8dp"
+                    android:background="@drawable/bg_haptics_pad_btn"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:maxLines="1"
+                    android:text="@string/haptics_test_heavy"
+                    android:textAppearance="@style/TextAppearance.SettingsLib.LabelMedium"
+                    android:textColor="@color/settingslib_materialColorOnSecondaryContainer" />
+
+                <TextView
+                    android:id="@+id/pad_gesture"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_columnWeight="1"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_haptics_pad_btn"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:maxLines="1"
+                    android:text="@string/haptics_test_gesture"
+                    android:textAppearance="@style/TextAppearance.SettingsLib.LabelMedium"
+                    android:textColor="@color/settingslib_materialColorOnSecondaryContainer" />
+
+                <TextView
+                    android:id="@+id/pad_confirm"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_columnWeight="1"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_haptics_pad_btn"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:maxLines="1"
+                    android:text="@string/haptics_test_confirm"
+                    android:textAppearance="@style/TextAppearance.SettingsLib.LabelMedium"
+                    android:textColor="@color/settingslib_materialColorOnSecondaryContainer" />
+
+                <TextView
+                    android:id="@+id/pad_app_tap"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_columnWeight="1"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_haptics_pad_btn"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:maxLines="1"
+                    android:text="@string/haptics_test_app_tap"
+                    android:textAppearance="@style/TextAppearance.SettingsLib.LabelMedium"
+                    android:textColor="@color/settingslib_materialColorOnSecondaryContainer" />
+
+                <TextView
+                    android:id="@+id/pad_notify"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_columnWeight="1"
+                    android:background="@drawable/bg_haptics_pad_btn"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:maxLines="1"
+                    android:text="@string/haptics_test_notify"
+                    android:textAppearance="@style/TextAppearance.SettingsLib.LabelMedium"
+                    android:textColor="@color/settingslib_materialColorOnSecondaryContainer" />
+            </GridLayout>
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:text="@string/haptics_test_slider_title"
+                android:textAppearance="@style/TextAppearance.SettingsLib.BodyMedium.Emphasized"
+                android:textColor="@color/settingslib_materialColorOnSurface" />
+
+            <com.google.android.material.slider.Slider
+                android:id="@+id/slider_test_texture"
+                style="@style/SettingslibSliderStyle.Expressive"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:theme="@style/Theme.MaterialComponents.DayNight" />
+        </LinearLayout>
+
+        <!-- Hardware telemetry pill -->
+        <TextView
+            android:id="@+id/text_hardware_info"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginTop="4dp"
+            android:background="@drawable/bg_haptics_badge"
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="6dp"
+            android:textAppearance="@style/TextAppearance.SettingsLib.LabelSmall"
+            android:textColor="@color/settingslib_materialColorOnSecondaryContainer" />
+
+    </LinearLayout>
+</androidx.core.widget.NestedScrollView>
